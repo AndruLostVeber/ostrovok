@@ -1,10 +1,13 @@
 """LLM-шлюз: выбор провайдера и одна очередь на все вызовы (личный ключ GigaChat держит один запрос)."""
 
 import asyncio
+import logging
 import os
 import time
 
 PROVIDER = os.getenv("LLM_PROVIDER", "none").lower()
+RETRIES = 3
+log = logging.getLogger("agent.llm")
 _lock = asyncio.Lock()
 _model = None
 
@@ -26,7 +29,7 @@ def _chat_model():
     global _model
     if _model is None:
         if mode() != "gigachat":
-            raise RuntimeError(f"провайдер {PROVIDER} в скелете не подключён")
+            raise RuntimeError(f"провайдер {PROVIDER} не подключён")
         from langchain_gigachat import GigaChat
 
         ca_bundle = os.getenv("GIGACHAT_CA_BUNDLE")
@@ -36,15 +39,25 @@ def _chat_model():
             model=model_name(),
             ca_bundle_file=ca_bundle,
             verify_ssl_certs=bool(ca_bundle),
-            timeout=60,
+            temperature=0,
+            timeout=40,
         )
     return _model
 
 
-async def complete(prompt: str) -> str:
+async def complete(messages: list[tuple[str, str]] | str) -> str:
+    """Один вызов LLM. На 429 (личный ключ, Retry-After не приходит) — короткая пауза и повтор."""
     async with _lock:
-        reply = await asyncio.to_thread(_chat_model().invoke, prompt)
-    return reply.content
+        for attempt in range(RETRIES):
+            try:
+                reply = await asyncio.to_thread(_chat_model().invoke, messages)
+                return reply.content
+            except Exception as exc:
+                if "429" not in str(exc) or attempt == RETRIES - 1:
+                    raise
+                log.warning("GigaChat 429, повтор через %.1f с", 1.5 * (attempt + 1))
+                await asyncio.sleep(1.5 * (attempt + 1))
+    raise RuntimeError("недостижимо")
 
 
 async def status() -> dict:

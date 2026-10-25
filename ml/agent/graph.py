@@ -1,7 +1,6 @@
-"""Граф агента на LangGraph. Бейзлайн: разбор на правилах, ответы по шаблонам, данные — из travel-mcp.
+"""Граф агента на LangGraph. Разбор текста — LLM с откатом на правила (understand.py), данные — из travel-mcp.
 
-Ход: apply_event → (greet | clarify | destinations | options | picked) → END.
-LLM-узлы (разбор и объяснения) заменят правила на этапе агента, контракт хода не меняется.
+Ход: apply_event → (greet | clarify | destinations | options | picked | unclear) → END.
 """
 
 import time
@@ -13,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from agent import checks, rules
 from agent.tools import Tools
+from agent.understand import understand
 
 SLOT_BY_QUESTION = {"q_origin": "origin_city", "q_month": "month", "q_nights": "nights"}
 # смена этих полей меняет набор подходящих направлений — выбранное направление сбрасываем
@@ -31,6 +31,8 @@ class GraphState(TypedDict):
     trace: list[dict[str, Any]]
     next: str
     replan: bool
+    history: list[dict[str, Any]]
+    notes: list[str]  # служебные замечания пользователю — main.py добавит их плашками
 
 
 def _step(gs: GraphState, node: str, summary: str, started: float, tool: str | None = None) -> None:
@@ -55,6 +57,16 @@ def _merge(brief: dict, patch: dict, assumed: bool = False) -> None:
         brief["assumptions"] = sorted(set(brief["assumptions"]) | {"adults"})
 
 
+def _match_destination(text: str, cards: list[dict]) -> str | None:
+    """«Давай Хургаду» → HRG. По стране — только если в выдаче она одна."""
+    t = text.lower()
+    by_city = [c for c in cards if c["city"].lower()[:4] in t]
+    if by_city:
+        return by_city[0]["destination_id"]
+    by_country = [c for c in cards if c["country"].lower()[:5] in t]
+    return by_country[0]["destination_id"] if len(by_country) == 1 else None
+
+
 # ---------- узлы ----------
 
 async def apply_event(gs: GraphState) -> GraphState:
@@ -69,25 +81,22 @@ async def apply_event(gs: GraphState) -> GraphState:
 
     if ev["kind"] == "message":
         text = ev.get("text") or ""
-        shift = rules.parse_shift(text) if brief.get("destination_id") else {}
-        if shift:
-            if "days" in shift and brief.get("date_from"):
-                new_date = date.fromisoformat(brief["date_from"]) + timedelta(days=shift["days"])
-                _merge(brief, {"date_from": new_date.isoformat()})
-            if "budget_k" in shift and brief.get("budget_rub"):
-                _merge(brief, {"budget_rub": int(brief["budget_rub"] * shift["budget_k"])})
-            gs["replan"] = True
-            _step(gs, "parse", f"пересборка: {shift}", started)
-        else:
-            patch = rules.parse_text(text)
-            if st["stage"] == "destinations" and not patch:
-                for card in st["destinations"]:
-                    if card["city"].lower()[:4] in text.lower():
-                        patch = {"destination_id": card["destination_id"]}
-            if DESTINATION_KEYS & patch.keys():
-                brief["destination_id"] = None
-            _merge(brief, patch)
-            _step(gs, "parse", f"правила: {', '.join(patch) or 'ничего не найдено'}", started)
+        res = await understand(text, brief, gs["history"])
+        gs["trace"].append(res.trace)
+        gs["notes"] += res.notes
+        patch = dict(res.patch)
+        picked = _match_destination(res.destination or text, st.get("destinations", []))
+        if DESTINATION_KEYS & (patch.keys() | res.assumed.keys()):
+            brief["destination_id"] = None
+        elif picked and st["stage"] == "destinations":
+            patch["destination_id"] = picked
+        _merge(brief, patch)
+        _merge(brief, res.assumed, assumed=True)
+        changed = bool(patch or res.assumed)
+        gs["replan"] = changed and bool(brief.get("destination_id")) and "destination_id" not in patch
+        if not changed and st["stage"] != "brief":
+            gs["next"] = "unclear"
+            return gs
 
     if ev["kind"] == "action":
         action = ev.get("action") or {}
@@ -99,7 +108,13 @@ async def apply_event(gs: GraphState) -> GraphState:
                 value = action["option_ids"][0]
                 value = int(value) if slot in ("month", "nights") else value
             elif kind == "answer_question" and action.get("free_text"):
-                value = rules.parse_text(action["free_text"]).get(slot)
+                res = await understand(action["free_text"], brief, gs["history"])
+                gs["trace"].append(res.trace)
+                gs["notes"] += res.notes
+                value = res.patch.get(slot)
+                if slot == "month" and value is None and res.patch.get("date_from"):
+                    _merge(brief, {"date_from": res.patch["date_from"]})
+                    value = int(res.patch["date_from"][5:7])
             if value is None and slot in DEFAULTS:
                 _merge(brief, {slot: DEFAULTS[slot]}, assumed=True)
             elif value is not None:
@@ -132,6 +147,17 @@ async def apply_event(gs: GraphState) -> GraphState:
         gs["next"] = "destinations"
     else:
         gs["next"] = "options"
+    return gs
+
+
+async def unclear(gs: GraphState) -> GraphState:
+    hints = {"destinations": "выберите направление выше или поменяйте условия: «в декабре», «без визы», «вода от 26»",
+             "options": "выберите вариант или поменяйте условия: «на два дня позже», «бюджет до 200 тысяч», "
+                        "«с нами собака»",
+             "cart": "оформите заказ в корзине или поменяйте условия — пересоберу варианты"}
+    stage = gs["state"]["stage"]
+    gs["messages"].append({"text": f"Не нашёл в сообщении новых условий. Можно {hints.get(stage, 'уточнить запрос')}.",
+                           "blocks": []})
     return gs
 
 
@@ -452,14 +478,14 @@ def _route(gs: GraphState) -> str:
 
 def build_graph():
     g = StateGraph(GraphState)
-    for name, fn in [("apply_event", apply_event), ("greet", greet), ("clarify", clarify),
-                     ("destinations", destinations), ("options", options), ("picked", picked)]:
+    nodes = {"greet": greet, "clarify": clarify, "destinations": destinations, "options": options,
+             "picked": picked, "unclear": unclear}
+    g.add_node("apply_event", apply_event)
+    for name, fn in nodes.items():
         g.add_node(name, fn)
-    g.add_edge(START, "apply_event")
-    g.add_conditional_edges("apply_event", _route,
-                            {n: n for n in ("greet", "clarify", "destinations", "options", "picked")})
-    for name in ("greet", "clarify", "destinations", "options", "picked"):
         g.add_edge(name, END)
+    g.add_edge(START, "apply_event")
+    g.add_conditional_edges("apply_event", _route, {n: n for n in nodes})
     return g.compile()
 
 

@@ -22,9 +22,12 @@ def health() -> dict:
 @app.post("/agent/turn", response_model=AgentTurnResponse)
 async def turn(req: AgentTurnRequest) -> AgentTurnResponse:
     initial = {"state": req.state.model_dump(), "event": req.event.model_dump(), "messages": [], "trace": [],
-               "next": "", "replan": False}
+               "next": "", "replan": False, "history": [h.model_dump() for h in req.history], "notes": []}
     try:
         result = await GRAPH.ainvoke(initial)
+        if result["notes"] and result["messages"]:
+            result["messages"][0]["blocks"][:0] = [{"type": "notice", "level": "warn", "text": n}
+                                                   for n in result["notes"]]
     except Exception as exc:  # ошибка инструмента не должна ронять ход
         log.exception("ход упал")
         return AgentTurnResponse(
