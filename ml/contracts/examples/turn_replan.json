@@ -1,0 +1,1350 @@
+{
+ "request": {
+  "session_id": "s_example",
+  "event": {
+   "kind": "message",
+   "text": "А если на два дня позже?"
+  },
+  "state": {
+   "stage": "options",
+   "brief": {
+    "origin_city": "MOW",
+    "month": 11,
+    "date_from": "2026-11-14",
+    "nights": 7,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "pets": false,
+    "budget_rub": 150000,
+    "trip_type": "beach",
+    "min_sea_c": 24.0,
+    "min_air_c": 25.0,
+    "max_travel_hours": null,
+    "visa_free_only": false,
+    "weights": {
+     "price": 0.35,
+     "cancellation": 0.1,
+     "meal": 0.1,
+     "location": 0.15,
+     "travel_time": 0.2,
+     "weather": 0.1
+    },
+    "destination_id": "HRG",
+    "assumptions": [
+     "adults",
+     "date_from"
+    ],
+    "missing": []
+   },
+   "destinations": [
+    {
+     "destination_id": "HRG",
+     "city": "Хургада",
+     "country": "Египет",
+     "why": [
+      "Обычно в ноябре: воздух 27°, вода 26°",
+      "Дорога ~5 ч, прямой рейс",
+      "Ориентир ~183 612 ₽ на всех за 7 ночей"
+     ],
+     "warnings": [
+      "Дороже бюджета"
+     ],
+     "climate": {
+      "month": 11,
+      "air_max_c": 27.2,
+      "sea_c": 25.7,
+      "rainy_days": 0.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 4.6,
+      "stops": 0
+     },
+     "price_from_rub": 183612,
+     "visa": {
+      "regime": "on_arrival",
+      "max_days": 30,
+      "note": "Виза по прилёту"
+     }
+    },
+    {
+     "destination_id": "SSH",
+     "city": "Шарм-эль-Шейх",
+     "country": "Египет",
+     "why": [
+      "Обычно в ноябре: воздух 30°, вода 27°",
+      "Дорога ~4 ч, прямой рейс",
+      "Ориентир ~186 103 ₽ на всех за 7 ночей"
+     ],
+     "warnings": [
+      "Дороже бюджета"
+     ],
+     "climate": {
+      "month": 11,
+      "air_max_c": 29.6,
+      "sea_c": 27.1,
+      "rainy_days": 0.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 4.5,
+      "stops": 0
+     },
+     "price_from_rub": 186103,
+     "visa": {
+      "regime": "on_arrival",
+      "max_days": 30,
+      "note": "Виза по прилёту"
+     }
+    },
+    {
+     "destination_id": "GOI",
+     "city": "Гоа",
+     "country": "Индия",
+     "why": [
+      "Обычно в ноябре: воздух 32°, вода 29°",
+      "Дорога ~7 ч, прямой рейс",
+      "Ориентир ~232 298 ₽ на всех за 7 ночей"
+     ],
+     "warnings": [
+      "Дороже бюджета"
+     ],
+     "climate": {
+      "month": 11,
+      "air_max_c": 32.0,
+      "sea_c": 29.2,
+      "rainy_days": 6.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 7.4,
+      "stops": 0
+     },
+     "price_from_rub": 232298,
+     "visa": {
+      "regime": "evisa",
+      "max_days": 30,
+      "note": "Электронная виза заранее"
+     }
+    }
+   ],
+   "bundles": [
+    {
+     "bundle_id": "b_HRG_2026-11-14_cheapest",
+     "label": "cheapest",
+     "title": "Самый выгодный",
+     "total_rub": 126026,
+     "score": 0.467,
+     "items": [
+      {
+       "kind": "outbound",
+       "ref_id": "fl_MOW_HRG_20261114_0",
+       "title": "Рейс туда",
+       "start_at": "2026-11-14T02:45:00+03:00",
+       "end_at": "2026-11-14T06:45:00+02:00",
+       "price_rub": 49037,
+       "details": {
+        "stops": 0,
+        "baggage": false,
+        "duration_min": 300
+       }
+      },
+      {
+       "kind": "transfer_in",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-14T06:45:00+02:00",
+       "end_at": "2026-11-14T06:45:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "hotel",
+       "ref_id": "r_h_HRG_00_RO_nr",
+       "title": "Sea Breeze Hotel 2★",
+       "start_at": "2026-11-14T14:00:00+02:00",
+       "end_at": "2026-11-21T12:00:00+02:00",
+       "price_rub": 25749,
+       "details": {
+        "hotel_id": "h_HRG_00",
+        "stars": 2,
+        "rating": 7.2,
+        "meal": "RO",
+        "cancellation": "non_refundable",
+        "to_beach_m": 700,
+        "checkin_time": "14:00",
+        "checkout_time": "12:00"
+       }
+      },
+      {
+       "kind": "transfer_out",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-21T02:30:00+02:00",
+       "end_at": "2026-11-21T02:30:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "return",
+       "ref_id": "fl_HRG_MOW_20261121_0",
+       "title": "Рейс обратно",
+       "start_at": "2026-11-21T02:30:00+02:00",
+       "end_at": "2026-11-21T07:55:00+03:00",
+       "price_rub": 47040,
+       "details": {
+        "stops": 0,
+        "baggage": false,
+        "duration_min": 265
+       }
+      }
+     ],
+     "checks": [
+      {
+       "code": "arrival_vs_checkin",
+       "status": "warn",
+       "message": "В отеле в 07:05, заселение с 14:00 — ждать ~7 ч"
+      },
+      {
+       "code": "checkout_vs_departure",
+       "status": "warn",
+       "message": "Выезжать в 00:10, до расчётного часа — ночь оплачена впустую"
+      }
+     ],
+     "explanation": {
+      "why": [
+       "Минимальная цена среди состыкованных вариантов",
+       "Sea Breeze Hotel 2★, рейтинг 7.2",
+       "Питание: без питания",
+       "До пляжа 700 м",
+       "Прямой рейс, 5 ч 0 мин"
+      ],
+      "tradeoffs": [
+       "Невозвратный тариф — дешевле, но деньги не вернуть",
+       "Тариф без багажа",
+       "Далеко от пляжа",
+       "Простой отель"
+      ],
+      "risks": [
+       "В отеле в 07:05, заселение с 14:00 — ждать ~7 ч",
+       "Выезжать в 00:10, до расчётного часа — ночь оплачена впустую"
+      ]
+     }
+    },
+    {
+     "bundle_id": "b_HRG_2026-11-14_balanced",
+     "label": "balanced",
+     "title": "Оптимальный",
+     "total_rub": 159273,
+     "score": 0.611,
+     "items": [
+      {
+       "kind": "outbound",
+       "ref_id": "fl_MOW_HRG_20261114_1",
+       "title": "Рейс туда",
+       "start_at": "2026-11-14T11:15:00+03:00",
+       "end_at": "2026-11-14T15:00:00+02:00",
+       "price_rub": 65022,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 285
+       }
+      },
+      {
+       "kind": "transfer_in",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-14T15:00:00+02:00",
+       "end_at": "2026-11-14T15:00:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "hotel",
+       "ref_id": "r_h_HRG_00_BB_flex",
+       "title": "Sea Breeze Hotel 2★",
+       "start_at": "2026-11-14T14:00:00+02:00",
+       "end_at": "2026-11-21T12:00:00+02:00",
+       "price_rub": 33148,
+       "details": {
+        "hotel_id": "h_HRG_00",
+        "stars": 2,
+        "rating": 7.2,
+        "meal": "BB",
+        "cancellation": "free",
+        "to_beach_m": 700,
+        "checkin_time": "14:00",
+        "checkout_time": "12:00"
+       }
+      },
+      {
+       "kind": "transfer_out",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-21T11:00:00+02:00",
+       "end_at": "2026-11-21T11:00:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "return",
+       "ref_id": "fl_HRG_MOW_20261121_1",
+       "title": "Рейс обратно",
+       "start_at": "2026-11-21T11:00:00+02:00",
+       "end_at": "2026-11-21T16:41:00+03:00",
+       "price_rub": 56903,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 281
+       }
+      }
+     ],
+     "checks": [
+      {
+       "code": "arrival_vs_checkin",
+       "status": "ok",
+       "message": "В отеле в 15:20, заселение с 14:00"
+      },
+      {
+       "code": "checkout_vs_departure",
+       "status": "ok",
+       "message": "Выезд из отеля до 08:40 — раньше расчётного часа"
+      }
+     ],
+     "explanation": {
+      "why": [
+       "Sea Breeze Hotel 2★, рейтинг 7.2",
+       "Питание: завтраки",
+       "До пляжа 700 м",
+       "Прямой рейс, 4 ч 45 мин"
+      ],
+      "tradeoffs": [
+       "Далеко от пляжа",
+       "Простой отель"
+      ],
+      "risks": [
+       "Выше бюджета на 9 273 ₽"
+      ]
+     }
+    },
+    {
+     "bundle_id": "b_HRG_2026-11-14_comfort",
+     "label": "comfort",
+     "title": "Комфортный",
+     "total_rub": 228082,
+     "score": 0.227,
+     "items": [
+      {
+       "kind": "outbound",
+       "ref_id": "fl_MOW_HRG_20261114_1",
+       "title": "Рейс туда",
+       "start_at": "2026-11-14T11:15:00+03:00",
+       "end_at": "2026-11-14T15:00:00+02:00",
+       "price_rub": 65022,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 285
+       }
+      },
+      {
+       "kind": "transfer_in",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-14T15:00:00+02:00",
+       "end_at": "2026-11-14T15:00:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "hotel",
+       "ref_id": "r_h_HRG_02_AI_flex",
+       "title": "Palm Garden Inn 4★",
+       "start_at": "2026-11-14T15:00:00+02:00",
+       "end_at": "2026-11-21T12:00:00+02:00",
+       "price_rub": 101957,
+       "details": {
+        "hotel_id": "h_HRG_02",
+        "stars": 4,
+        "rating": 8.5,
+        "meal": "AI",
+        "cancellation": "free",
+        "to_beach_m": 150,
+        "checkin_time": "15:00",
+        "checkout_time": "12:00"
+       }
+      },
+      {
+       "kind": "transfer_out",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-21T11:00:00+02:00",
+       "end_at": "2026-11-21T11:00:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "return",
+       "ref_id": "fl_HRG_MOW_20261121_1",
+       "title": "Рейс обратно",
+       "start_at": "2026-11-21T11:00:00+02:00",
+       "end_at": "2026-11-21T16:41:00+03:00",
+       "price_rub": 56903,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 281
+       }
+      }
+     ],
+     "checks": [
+      {
+       "code": "arrival_vs_checkin",
+       "status": "ok",
+       "message": "В отеле в 15:20, заселение с 15:00"
+      },
+      {
+       "code": "checkout_vs_departure",
+       "status": "ok",
+       "message": "Выезд из отеля до 08:40 — раньше расчётного часа"
+      }
+     ],
+     "explanation": {
+      "why": [
+       "Palm Garden Inn 4★, рейтинг 8.5",
+       "Питание: всё включено",
+       "До пляжа 150 м",
+       "Прямой рейс, 4 ч 45 мин"
+      ],
+      "tradeoffs": [],
+      "risks": [
+       "Выше бюджета на 78 082 ₽"
+      ]
+     }
+    }
+   ],
+   "selected_bundle_id": null,
+   "pending_questions": [],
+   "order_id": null
+  },
+  "history": [
+   {
+    "role": "agent",
+    "text": "Привет! Опишите поездку своими словами: куда хочется, когда, с кем и сколько готовы потратить. Можно совсем размыто — «к тёплому морю в ноябре»."
+   },
+   {
+    "role": "user",
+    "text": "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет"
+   },
+   {
+    "role": "agent",
+    "text": "Почти всё понятно. Ответьте на пару коротких вопросов — и подберу варианты."
+   },
+   {
+    "role": "agent",
+    "text": "Почти всё понятно. Ответьте на пару коротких вопросов — и подберу варианты."
+   },
+   {
+    "role": "agent",
+    "text": "Вот куда стоит поехать в ноябре. Выберите направление — соберу варианты с дорогой и отелем."
+   },
+   {
+    "role": "agent",
+    "text": "Собрал три варианта поездки в Хургада: дорога, трансфер и отель уже состыкованы."
+   }
+  ]
+ },
+ "response": {
+  "messages": [
+   {
+    "text": "Пересобрал варианты, направление то же — Хургада.",
+    "blocks": [
+     {
+      "type": "brief_summary",
+      "chips": [
+       {
+        "slot": "trip_type",
+        "label": "Пляж: вода от 24°, воздух от 25°",
+        "assumed": false
+       },
+       {
+        "slot": "month",
+        "label": "Ноябрь",
+        "assumed": false
+       },
+       {
+        "slot": "date_from",
+        "label": "Вылет 16.11",
+        "assumed": false
+       },
+       {
+        "slot": "origin_city",
+        "label": "Из: Москва",
+        "assumed": false
+       },
+       {
+        "slot": "nights",
+        "label": "7 ночей",
+        "assumed": false
+       },
+       {
+        "slot": "travellers",
+        "label": "2 взр. + дети: 5 лет",
+        "assumed": true
+       },
+       {
+        "slot": "budget_rub",
+        "label": "До 150 000 ₽",
+        "assumed": false
+       }
+      ]
+     },
+     {
+      "type": "plan_diff",
+      "changes": [
+       {
+        "field": "cheapest",
+        "label": "Самый выгодный",
+        "before": "126 026 ₽",
+        "after": "129 478 ₽"
+       },
+       {
+        "field": "balanced",
+        "label": "Оптимальный",
+        "before": "159 273 ₽",
+        "after": "155 856 ₽"
+       },
+       {
+        "field": "comfort",
+        "label": "Комфортный",
+        "before": "228 082 ₽",
+        "after": "211 651 ₽"
+       }
+      ]
+     },
+     {
+      "type": "bundle_comparison",
+      "items": [
+       {
+        "bundle_id": "b_HRG_2026-11-16_cheapest",
+        "label": "cheapest",
+        "title": "Самый выгодный",
+        "total_rub": 129478,
+        "score": 0.419,
+        "items": [
+         {
+          "kind": "outbound",
+          "ref_id": "fl_MOW_HRG_20261116_0",
+          "title": "Рейс туда",
+          "start_at": "2026-11-16T02:00:00+03:00",
+          "end_at": "2026-11-16T05:34:00+02:00",
+          "price_rub": 48803,
+          "details": {
+           "stops": 0,
+           "baggage": false,
+           "duration_min": 274
+          }
+         },
+         {
+          "kind": "transfer_in",
+          "ref_id": "tr_HRG_taxi",
+          "title": "Трансфер (taxi)",
+          "start_at": "2026-11-16T05:34:00+02:00",
+          "end_at": "2026-11-16T05:34:00+02:00",
+          "price_rub": 2100,
+          "details": {
+           "duration_min": 20
+          }
+         },
+         {
+          "kind": "hotel",
+          "ref_id": "r_h_HRG_06_RO_nr",
+          "title": "Coral Bay Inn 2★",
+          "start_at": "2026-11-16T15:00:00+02:00",
+          "end_at": "2026-11-23T12:00:00+02:00",
+          "price_rub": 26176,
+          "details": {
+           "hotel_id": "h_HRG_06",
+           "stars": 2,
+           "rating": 7.0,
+           "meal": "RO",
+           "cancellation": "non_refundable",
+           "to_beach_m": 700,
+           "checkin_time": "15:00",
+           "checkout_time": "12:00"
+          }
+         },
+         {
+          "kind": "transfer_out",
+          "ref_id": "tr_HRG_taxi",
+          "title": "Трансфер (taxi)",
+          "start_at": "2026-11-23T02:30:00+02:00",
+          "end_at": "2026-11-23T02:30:00+02:00",
+          "price_rub": 2100,
+          "details": {
+           "duration_min": 20
+          }
+         },
+         {
+          "kind": "return",
+          "ref_id": "fl_HRG_MOW_20261123_0",
+          "title": "Рейс обратно",
+          "start_at": "2026-11-23T02:30:00+02:00",
+          "end_at": "2026-11-23T08:09:00+03:00",
+          "price_rub": 50299,
+          "details": {
+           "stops": 0,
+           "baggage": false,
+           "duration_min": 279
+          }
+         }
+        ],
+        "checks": [
+         {
+          "code": "arrival_vs_checkin",
+          "status": "warn",
+          "message": "В отеле в 05:54, заселение с 15:00 — ждать ~9 ч"
+         },
+         {
+          "code": "night_arrival",
+          "status": "warn",
+          "message": "Ночной прилёт — тяжело с ребёнком"
+         },
+         {
+          "code": "checkout_vs_departure",
+          "status": "warn",
+          "message": "Выезжать в 00:10, до расчётного часа — ночь оплачена впустую"
+         }
+        ],
+        "explanation": {
+         "why": [
+          "Минимальная цена среди состыкованных вариантов",
+          "Coral Bay Inn 2★, рейтинг 7.0",
+          "Питание: без питания",
+          "До пляжа 700 м",
+          "Прямой рейс, 4 ч 34 мин"
+         ],
+         "tradeoffs": [
+          "Невозвратный тариф — дешевле, но деньги не вернуть",
+          "Тариф без багажа",
+          "Далеко от пляжа",
+          "Простой отель"
+         ],
+         "risks": [
+          "В отеле в 05:54, заселение с 15:00 — ждать ~9 ч",
+          "Ночной прилёт — тяжело с ребёнком",
+          "Выезжать в 00:10, до расчётного часа — ночь оплачена впустую"
+         ]
+        }
+       },
+       {
+        "bundle_id": "b_HRG_2026-11-16_balanced",
+        "label": "balanced",
+        "title": "Оптимальный",
+        "total_rub": 155856,
+        "score": 0.614,
+        "items": [
+         {
+          "kind": "outbound",
+          "ref_id": "fl_MOW_HRG_20261116_1",
+          "title": "Рейс туда",
+          "start_at": "2026-11-16T11:45:00+03:00",
+          "end_at": "2026-11-16T15:55:00+02:00",
+          "price_rub": 58857,
+          "details": {
+           "stops": 0,
+           "baggage": true,
+           "duration_min": 310
+          }
+         },
+         {
+          "kind": "transfer_in",
+          "ref_id": "tr_HRG_taxi",
+          "title": "Трансфер (taxi)",
+          "start_at": "2026-11-16T15:55:00+02:00",
+          "end_at": "2026-11-16T15:55:00+02:00",
+          "price_rub": 2100,
+          "details": {
+           "duration_min": 20
+          }
+         },
+         {
+          "kind": "hotel",
+          "ref_id": "r_h_HRG_06_BB_flex",
+          "title": "Coral Bay Inn 2★",
+          "start_at": "2026-11-16T15:00:00+02:00",
+          "end_at": "2026-11-23T12:00:00+02:00",
+          "price_rub": 33699,
+          "details": {
+           "hotel_id": "h_HRG_06",
+           "stars": 2,
+           "rating": 7.0,
+           "meal": "BB",
+           "cancellation": "free",
+           "to_beach_m": 700,
+           "checkin_time": "15:00",
+           "checkout_time": "12:00"
+          }
+         },
+         {
+          "kind": "transfer_out",
+          "ref_id": "tr_HRG_taxi",
+          "title": "Трансфер (taxi)",
+          "start_at": "2026-11-23T11:15:00+02:00",
+          "end_at": "2026-11-23T11:15:00+02:00",
+          "price_rub": 2100,
+          "details": {
+           "duration_min": 20
+          }
+         },
+         {
+          "kind": "return",
+          "ref_id": "fl_HRG_MOW_20261123_1",
+          "title": "Рейс обратно",
+          "start_at": "2026-11-23T11:15:00+02:00",
+          "end_at": "2026-11-23T17:28:00+03:00",
+          "price_rub": 59100,
+          "details": {
+           "stops": 0,
+           "baggage": true,
+           "duration_min": 313
+          }
+         }
+        ],
+        "checks": [
+         {
+          "code": "arrival_vs_checkin",
+          "status": "ok",
+          "message": "В отеле в 16:15, заселение с 15:00"
+         },
+         {
+          "code": "checkout_vs_departure",
+          "status": "ok",
+          "message": "Выезд из отеля до 08:55 — раньше расчётного часа"
+         }
+        ],
+        "explanation": {
+         "why": [
+          "Coral Bay Inn 2★, рейтинг 7.0",
+          "Питание: завтраки",
+          "До пляжа 700 м",
+          "Прямой рейс, 5 ч 10 мин"
+         ],
+         "tradeoffs": [
+          "Далеко от пляжа",
+          "Простой отель"
+         ],
+         "risks": [
+          "Выше бюджета на 5 856 ₽"
+         ]
+        }
+       },
+       {
+        "bundle_id": "b_HRG_2026-11-16_comfort",
+        "label": "comfort",
+        "title": "Комфортный",
+        "total_rub": 211651,
+        "score": 0.247,
+        "items": [
+         {
+          "kind": "outbound",
+          "ref_id": "fl_MOW_HRG_20261116_1",
+          "title": "Рейс туда",
+          "start_at": "2026-11-16T11:45:00+03:00",
+          "end_at": "2026-11-16T15:55:00+02:00",
+          "price_rub": 58857,
+          "details": {
+           "stops": 0,
+           "baggage": true,
+           "duration_min": 310
+          }
+         },
+         {
+          "kind": "transfer_in",
+          "ref_id": "tr_HRG_taxi",
+          "title": "Трансфер (taxi)",
+          "start_at": "2026-11-16T15:55:00+02:00",
+          "end_at": "2026-11-16T15:55:00+02:00",
+          "price_rub": 2100,
+          "details": {
+           "duration_min": 20
+          }
+         },
+         {
+          "kind": "hotel",
+          "ref_id": "r_h_HRG_02_AI_flex",
+          "title": "Palm Garden Inn 4★",
+          "start_at": "2026-11-16T15:00:00+02:00",
+          "end_at": "2026-11-23T12:00:00+02:00",
+          "price_rub": 89494,
+          "details": {
+           "hotel_id": "h_HRG_02",
+           "stars": 4,
+           "rating": 8.5,
+           "meal": "AI",
+           "cancellation": "free",
+           "to_beach_m": 150,
+           "checkin_time": "15:00",
+           "checkout_time": "12:00"
+          }
+         },
+         {
+          "kind": "transfer_out",
+          "ref_id": "tr_HRG_taxi",
+          "title": "Трансфер (taxi)",
+          "start_at": "2026-11-23T11:15:00+02:00",
+          "end_at": "2026-11-23T11:15:00+02:00",
+          "price_rub": 2100,
+          "details": {
+           "duration_min": 20
+          }
+         },
+         {
+          "kind": "return",
+          "ref_id": "fl_HRG_MOW_20261123_1",
+          "title": "Рейс обратно",
+          "start_at": "2026-11-23T11:15:00+02:00",
+          "end_at": "2026-11-23T17:28:00+03:00",
+          "price_rub": 59100,
+          "details": {
+           "stops": 0,
+           "baggage": true,
+           "duration_min": 313
+          }
+         }
+        ],
+        "checks": [
+         {
+          "code": "arrival_vs_checkin",
+          "status": "ok",
+          "message": "В отеле в 16:15, заселение с 15:00"
+         },
+         {
+          "code": "checkout_vs_departure",
+          "status": "ok",
+          "message": "Выезд из отеля до 08:55 — раньше расчётного часа"
+         }
+        ],
+        "explanation": {
+         "why": [
+          "Palm Garden Inn 4★, рейтинг 8.5",
+          "Питание: всё включено",
+          "До пляжа 150 м",
+          "Прямой рейс, 5 ч 10 мин"
+         ],
+         "tradeoffs": [],
+         "risks": [
+          "Выше бюджета на 61 651 ₽"
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "state": {
+   "stage": "options",
+   "brief": {
+    "origin_city": "MOW",
+    "month": 11,
+    "date_from": "2026-11-16",
+    "nights": 7,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "pets": false,
+    "budget_rub": 150000,
+    "trip_type": "beach",
+    "min_sea_c": 24.0,
+    "min_air_c": 25.0,
+    "max_travel_hours": null,
+    "visa_free_only": false,
+    "weights": {
+     "price": 0.35,
+     "cancellation": 0.1,
+     "meal": 0.1,
+     "location": 0.15,
+     "travel_time": 0.2,
+     "weather": 0.1
+    },
+    "destination_id": "HRG",
+    "assumptions": [
+     "adults"
+    ],
+    "missing": []
+   },
+   "destinations": [
+    {
+     "destination_id": "HRG",
+     "city": "Хургада",
+     "country": "Египет",
+     "why": [
+      "Обычно в ноябре: воздух 27°, вода 26°",
+      "Дорога ~5 ч, прямой рейс",
+      "Ориентир ~183 612 ₽ на всех за 7 ночей"
+     ],
+     "warnings": [
+      "Дороже бюджета"
+     ],
+     "climate": {
+      "month": 11,
+      "air_max_c": 27.2,
+      "sea_c": 25.7,
+      "rainy_days": 0.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 4.6,
+      "stops": 0
+     },
+     "price_from_rub": 183612,
+     "visa": {
+      "regime": "on_arrival",
+      "max_days": 30,
+      "note": "Виза по прилёту"
+     }
+    },
+    {
+     "destination_id": "SSH",
+     "city": "Шарм-эль-Шейх",
+     "country": "Египет",
+     "why": [
+      "Обычно в ноябре: воздух 30°, вода 27°",
+      "Дорога ~4 ч, прямой рейс",
+      "Ориентир ~186 103 ₽ на всех за 7 ночей"
+     ],
+     "warnings": [
+      "Дороже бюджета"
+     ],
+     "climate": {
+      "month": 11,
+      "air_max_c": 29.6,
+      "sea_c": 27.1,
+      "rainy_days": 0.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 4.5,
+      "stops": 0
+     },
+     "price_from_rub": 186103,
+     "visa": {
+      "regime": "on_arrival",
+      "max_days": 30,
+      "note": "Виза по прилёту"
+     }
+    },
+    {
+     "destination_id": "GOI",
+     "city": "Гоа",
+     "country": "Индия",
+     "why": [
+      "Обычно в ноябре: воздух 32°, вода 29°",
+      "Дорога ~7 ч, прямой рейс",
+      "Ориентир ~232 298 ₽ на всех за 7 ночей"
+     ],
+     "warnings": [
+      "Дороже бюджета"
+     ],
+     "climate": {
+      "month": 11,
+      "air_max_c": 32.0,
+      "sea_c": 29.2,
+      "rainy_days": 6.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 7.4,
+      "stops": 0
+     },
+     "price_from_rub": 232298,
+     "visa": {
+      "regime": "evisa",
+      "max_days": 30,
+      "note": "Электронная виза заранее"
+     }
+    }
+   ],
+   "bundles": [
+    {
+     "bundle_id": "b_HRG_2026-11-16_cheapest",
+     "label": "cheapest",
+     "title": "Самый выгодный",
+     "total_rub": 129478,
+     "score": 0.419,
+     "items": [
+      {
+       "kind": "outbound",
+       "ref_id": "fl_MOW_HRG_20261116_0",
+       "title": "Рейс туда",
+       "start_at": "2026-11-16T02:00:00+03:00",
+       "end_at": "2026-11-16T05:34:00+02:00",
+       "price_rub": 48803,
+       "details": {
+        "stops": 0,
+        "baggage": false,
+        "duration_min": 274
+       }
+      },
+      {
+       "kind": "transfer_in",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-16T05:34:00+02:00",
+       "end_at": "2026-11-16T05:34:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "hotel",
+       "ref_id": "r_h_HRG_06_RO_nr",
+       "title": "Coral Bay Inn 2★",
+       "start_at": "2026-11-16T15:00:00+02:00",
+       "end_at": "2026-11-23T12:00:00+02:00",
+       "price_rub": 26176,
+       "details": {
+        "hotel_id": "h_HRG_06",
+        "stars": 2,
+        "rating": 7.0,
+        "meal": "RO",
+        "cancellation": "non_refundable",
+        "to_beach_m": 700,
+        "checkin_time": "15:00",
+        "checkout_time": "12:00"
+       }
+      },
+      {
+       "kind": "transfer_out",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-23T02:30:00+02:00",
+       "end_at": "2026-11-23T02:30:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "return",
+       "ref_id": "fl_HRG_MOW_20261123_0",
+       "title": "Рейс обратно",
+       "start_at": "2026-11-23T02:30:00+02:00",
+       "end_at": "2026-11-23T08:09:00+03:00",
+       "price_rub": 50299,
+       "details": {
+        "stops": 0,
+        "baggage": false,
+        "duration_min": 279
+       }
+      }
+     ],
+     "checks": [
+      {
+       "code": "arrival_vs_checkin",
+       "status": "warn",
+       "message": "В отеле в 05:54, заселение с 15:00 — ждать ~9 ч"
+      },
+      {
+       "code": "night_arrival",
+       "status": "warn",
+       "message": "Ночной прилёт — тяжело с ребёнком"
+      },
+      {
+       "code": "checkout_vs_departure",
+       "status": "warn",
+       "message": "Выезжать в 00:10, до расчётного часа — ночь оплачена впустую"
+      }
+     ],
+     "explanation": {
+      "why": [
+       "Минимальная цена среди состыкованных вариантов",
+       "Coral Bay Inn 2★, рейтинг 7.0",
+       "Питание: без питания",
+       "До пляжа 700 м",
+       "Прямой рейс, 4 ч 34 мин"
+      ],
+      "tradeoffs": [
+       "Невозвратный тариф — дешевле, но деньги не вернуть",
+       "Тариф без багажа",
+       "Далеко от пляжа",
+       "Простой отель"
+      ],
+      "risks": [
+       "В отеле в 05:54, заселение с 15:00 — ждать ~9 ч",
+       "Ночной прилёт — тяжело с ребёнком",
+       "Выезжать в 00:10, до расчётного часа — ночь оплачена впустую"
+      ]
+     }
+    },
+    {
+     "bundle_id": "b_HRG_2026-11-16_balanced",
+     "label": "balanced",
+     "title": "Оптимальный",
+     "total_rub": 155856,
+     "score": 0.614,
+     "items": [
+      {
+       "kind": "outbound",
+       "ref_id": "fl_MOW_HRG_20261116_1",
+       "title": "Рейс туда",
+       "start_at": "2026-11-16T11:45:00+03:00",
+       "end_at": "2026-11-16T15:55:00+02:00",
+       "price_rub": 58857,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 310
+       }
+      },
+      {
+       "kind": "transfer_in",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-16T15:55:00+02:00",
+       "end_at": "2026-11-16T15:55:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "hotel",
+       "ref_id": "r_h_HRG_06_BB_flex",
+       "title": "Coral Bay Inn 2★",
+       "start_at": "2026-11-16T15:00:00+02:00",
+       "end_at": "2026-11-23T12:00:00+02:00",
+       "price_rub": 33699,
+       "details": {
+        "hotel_id": "h_HRG_06",
+        "stars": 2,
+        "rating": 7.0,
+        "meal": "BB",
+        "cancellation": "free",
+        "to_beach_m": 700,
+        "checkin_time": "15:00",
+        "checkout_time": "12:00"
+       }
+      },
+      {
+       "kind": "transfer_out",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-23T11:15:00+02:00",
+       "end_at": "2026-11-23T11:15:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "return",
+       "ref_id": "fl_HRG_MOW_20261123_1",
+       "title": "Рейс обратно",
+       "start_at": "2026-11-23T11:15:00+02:00",
+       "end_at": "2026-11-23T17:28:00+03:00",
+       "price_rub": 59100,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 313
+       }
+      }
+     ],
+     "checks": [
+      {
+       "code": "arrival_vs_checkin",
+       "status": "ok",
+       "message": "В отеле в 16:15, заселение с 15:00"
+      },
+      {
+       "code": "checkout_vs_departure",
+       "status": "ok",
+       "message": "Выезд из отеля до 08:55 — раньше расчётного часа"
+      }
+     ],
+     "explanation": {
+      "why": [
+       "Coral Bay Inn 2★, рейтинг 7.0",
+       "Питание: завтраки",
+       "До пляжа 700 м",
+       "Прямой рейс, 5 ч 10 мин"
+      ],
+      "tradeoffs": [
+       "Далеко от пляжа",
+       "Простой отель"
+      ],
+      "risks": [
+       "Выше бюджета на 5 856 ₽"
+      ]
+     }
+    },
+    {
+     "bundle_id": "b_HRG_2026-11-16_comfort",
+     "label": "comfort",
+     "title": "Комфортный",
+     "total_rub": 211651,
+     "score": 0.247,
+     "items": [
+      {
+       "kind": "outbound",
+       "ref_id": "fl_MOW_HRG_20261116_1",
+       "title": "Рейс туда",
+       "start_at": "2026-11-16T11:45:00+03:00",
+       "end_at": "2026-11-16T15:55:00+02:00",
+       "price_rub": 58857,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 310
+       }
+      },
+      {
+       "kind": "transfer_in",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-16T15:55:00+02:00",
+       "end_at": "2026-11-16T15:55:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "hotel",
+       "ref_id": "r_h_HRG_02_AI_flex",
+       "title": "Palm Garden Inn 4★",
+       "start_at": "2026-11-16T15:00:00+02:00",
+       "end_at": "2026-11-23T12:00:00+02:00",
+       "price_rub": 89494,
+       "details": {
+        "hotel_id": "h_HRG_02",
+        "stars": 4,
+        "rating": 8.5,
+        "meal": "AI",
+        "cancellation": "free",
+        "to_beach_m": 150,
+        "checkin_time": "15:00",
+        "checkout_time": "12:00"
+       }
+      },
+      {
+       "kind": "transfer_out",
+       "ref_id": "tr_HRG_taxi",
+       "title": "Трансфер (taxi)",
+       "start_at": "2026-11-23T11:15:00+02:00",
+       "end_at": "2026-11-23T11:15:00+02:00",
+       "price_rub": 2100,
+       "details": {
+        "duration_min": 20
+       }
+      },
+      {
+       "kind": "return",
+       "ref_id": "fl_HRG_MOW_20261123_1",
+       "title": "Рейс обратно",
+       "start_at": "2026-11-23T11:15:00+02:00",
+       "end_at": "2026-11-23T17:28:00+03:00",
+       "price_rub": 59100,
+       "details": {
+        "stops": 0,
+        "baggage": true,
+        "duration_min": 313
+       }
+      }
+     ],
+     "checks": [
+      {
+       "code": "arrival_vs_checkin",
+       "status": "ok",
+       "message": "В отеле в 16:15, заселение с 15:00"
+      },
+      {
+       "code": "checkout_vs_departure",
+       "status": "ok",
+       "message": "Выезд из отеля до 08:55 — раньше расчётного часа"
+      }
+     ],
+     "explanation": {
+      "why": [
+       "Palm Garden Inn 4★, рейтинг 8.5",
+       "Питание: всё включено",
+       "До пляжа 150 м",
+       "Прямой рейс, 5 ч 10 мин"
+      ],
+      "tradeoffs": [],
+      "risks": [
+       "Выше бюджета на 61 651 ₽"
+      ]
+     }
+    }
+   ],
+   "selected_bundle_id": null,
+   "pending_questions": [],
+   "order_id": null
+  },
+  "trace": [
+   {
+    "node": "parse",
+    "tool": null,
+    "summary": "пересборка: {'days': 2}",
+    "status": "ok",
+    "duration_ms": 0
+   },
+   {
+    "node": "options",
+    "tool": "search_transport",
+    "summary": "рейсы и поезда",
+    "status": "ok",
+    "duration_ms": 13
+   },
+   {
+    "node": "options",
+    "tool": "search_hotels",
+    "summary": "отели",
+    "status": "ok",
+    "duration_ms": 9
+   },
+   {
+    "node": "options",
+    "tool": "search_transfers",
+    "summary": "трансферы",
+    "status": "ok",
+    "duration_ms": 7
+   },
+   {
+    "node": "options",
+    "tool": null,
+    "summary": "собрано 252 состыкованных пакетов, выбрано 3",
+    "status": "ok",
+    "duration_ms": 6
+   }
+  ],
+  "llm_mode": "gigachat"
+ }
+}

@@ -1,0 +1,85 @@
+# MCP-сервер `travel-mcp`: инструменты
+
+FastMCP, транспорт streamable HTTP: `http://travel-mcp:8002/mcp` внутри docker-сети. Проверка живости — `GET /health`.
+Это контракт между агентом и поставщиком данных. Новые необязательные поля добавлять можно, переименовывать и удалять — только по согласованию.
+
+## Общие правила
+
+- Цены в рублях, целые, **за всех путешественников** и весь срок, если не сказано иное.
+- Время — ISO 8601 **со смещением часового пояса места** (`2026-11-14T09:40:00+03:00`).
+- Направления и города вылета задаются кодами IATA: `MOW`, `AYT`, `HRG`.
+- Генерация детерминирована: одинаковые аргументы дают одинаковые id и цены.
+- Все данные о погоде — средние за 2023–2025 по Open-Meteo, остальное — синтетика. Это отражено в поле `source`.
+
+## Инструменты
+
+### `list_origins()`
+Города вылета, которые знает каталог.
+```json
+[{"id": "MOW", "name": "Москва", "tz": "Europe/Moscow"}]
+```
+
+### `search_destinations(month, origin_id, trip_type="any", min_sea_c=null, min_air_c=null, max_travel_hours=null, visa_free_only=false, nights=7, adults=2, children=0, limit=10)`
+`nights`, `adults` и `children` нужны только для ориентира цены `est_total_rub`.
+Направления, которые проходят жёсткие фильтры по климату выбранного месяца, дороге и визам. Отсеянные возвращаются отдельно с причиной: агент объясняет, почему чего-то нет.
+Для `trip_type="beach"` пороги по умолчанию: `min_sea_c=24`, `min_air_c=25`. Направление проходит, только если тёплые **и вода, и воздух**.
+```json
+{
+  "items": [
+    {
+      "destination_id": "HRG", "city": "Хургада", "country": "Египет", "tags": ["beach", "family"],
+      "climate": {"month": 11, "air_max_c": 28.4, "sea_c": 26.1, "rainy_days": 0.0, "source": "open-meteo 2023-2025"},
+      "travel": {"mode": "flight", "hours": 5.2, "stops": 0},
+      "visa": {"regime": "on_arrival", "max_days": 30, "note": "Виза по прилёту"},
+      "price_level": 1,
+      "est_total_rub": 142000
+    }
+  ],
+  "rejected": [
+    {"destination_id": "SCH", "city": "Сочи", "reason": "вода 17.9 °C — ниже 24 °C"}
+  ]
+}
+```
+
+### `get_climate(destination_id, month)`
+```json
+{"month": 11, "air_max_c": 24.8, "sea_c": 23.6, "rainy_days": 3.1, "source": "open-meteo 2023-2025"}
+```
+
+### `search_transport(origin_id, destination_id, date_out, nights, adults, children=0)`
+Варианты туда и обратно. `kind` — `flight` или `train`; поезд есть только там, где он реально ходит.
+```json
+{
+  "outbound": [
+    {"id": "fl_MOW_HRG_20261114_0", "kind": "flight", "carrier": "Синтетик Эйр", "depart_at": "2026-11-14T05:10:00+03:00",
+     "arrive_at": "2026-11-14T09:20:00+02:00", "duration_min": 310, "stops": 0, "price_rub": 61200, "baggage": true}
+  ],
+  "return": []
+}
+```
+
+### `search_hotels(destination_id, check_in, nights, adults, children_ages=[], pets=false)`
+Отели с тарифами. Отели, которые не подходят по составу (`adults_only` при детях, животные без `pets_allowed`), не возвращаются.
+```json
+[
+  {
+    "hotel_id": "h_HRG_03", "name": "Coral Garden Resort", "stars": 4, "rating": 8.6, "to_beach_m": 150,
+    "kids_friendly": true, "pets_allowed": false, "adults_only": false,
+    "checkin_time": "14:00", "checkout_time": "12:00",
+    "rates": [
+      {"rate_id": "r_HRG_03_AI_flex", "room": "Семейный номер", "meal": "AI", "cancellation": "free",
+       "free_cancel_until": "2026-11-11T23:59:00+02:00", "total_rub": 98000}
+    ]
+  }
+]
+```
+
+### `search_transfers(destination_id)`
+```json
+[{"transfer_id": "tr_HRG_taxi", "kind": "taxi", "duration_min": 25, "price_rub": 2400}]
+```
+
+### `get_visa_rule(country)`
+```json
+{"regime": "on_arrival", "max_days": 30, "note": "Виза по прилёту, справочно — проверить перед поездкой"}
+```

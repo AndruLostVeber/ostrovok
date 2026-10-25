@@ -1,0 +1,166 @@
+openapi: 3.1.0
+info:
+  title: О!дин запрос — контракт агента (внутренний)
+  version: 0.1.0
+  description: |
+    Вход и выход агента (сервис `agent`, LangGraph). Вызывает только бэкенд.
+    Агент без состояния: всё нужное приходит в запросе (`state`), новое состояние уходит в ответе.
+    Бэкенд хранит состояние и историю, агент — нет. Поэтому один и тот же ход можно воспроизвести
+    в тестах по JSON из `ml/contracts/examples/`.
+
+    Схемы общих сущностей — в `openapi.yaml`.
+servers:
+  - url: http://agent:8001
+    description: внутри docker-сети
+
+paths:
+  /health:
+    get:
+      summary: Проверка живости
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "openapi.yaml#/components/schemas/Health" }
+
+  /agent/turn:
+    post:
+      summary: Один ход агента
+      description: |
+        Событие — сообщение пользователя или действие из интерфейса. Агент запускает граф
+        с узла, который нужен по событию и состоянию, и возвращает новые сообщения, новое состояние
+        и трассу шагов. Таймаут со стороны бэкенда — 60 с.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentTurnRequest" }
+            example:
+              session_id: s_7f3a
+              event: { kind: message, text: "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет" }
+              state:
+                stage: brief
+                brief: { adults: 2, children_ages: [], pets: false, trip_type: any, assumptions: [], missing: [origin_city, month] }
+                destinations: []
+                bundles: []
+                pending_questions: []
+              history:
+                - { role: agent, text: "Привет! Опишите поездку своими словами." }
+      responses:
+        "200":
+          description: Ход выполнен
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTurnResponse" }
+        "422":
+          description: Неверный вход
+
+  /agent/validate:
+    post:
+      summary: Проверка состыковок пакета (перед оплатой)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ValidateRequest" }
+      responses:
+        "200":
+          description: Результат проверки
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidateResponse" }
+              example:
+                ok: true
+                checks:
+                  - { code: arrival_vs_checkin, status: warn, message: "Прилёт в 09:40, заселение с 14:00 — около 3,5 ч ожидания" }
+                  - { code: checkout_vs_departure, status: ok, message: "Выезд в 12:00, вылет в 19:20 — запас достаточный" }
+
+  /agent/llm/status:
+    get:
+      summary: Какой LLM подключён и отвечает ли он (один короткий запрос)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LlmStatus" }
+              example: { provider: gigachat, model: GigaChat-2, ok: true, latency_ms: 1840, error: null }
+
+components:
+  schemas:
+    AgentTurnRequest:
+      type: object
+      required: [session_id, event, state]
+      properties:
+        session_id: { type: string }
+        event: { $ref: "#/components/schemas/TurnEvent" }
+        state: { $ref: "openapi.yaml#/components/schemas/TripState" }
+        history:
+          type: array
+          description: Последние сообщения (до 10) — для разбора ссылок вроде «а если на два дня позже»
+          items:
+            type: object
+            required: [role, text]
+            properties:
+              role: { type: string, enum: [user, agent] }
+              text: { type: string }
+        profile:
+          type: object
+          description: Запомненные предпочтения пользователя (доп. задача, пока пусто)
+          additionalProperties: true
+
+    TurnEvent:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [start, message, action] }
+        text: { type: string, description: "kind=message" }
+        action: { $ref: "openapi.yaml#/components/schemas/Action" }
+
+    AgentTurnResponse:
+      type: object
+      required: [messages, state, trace, llm_mode]
+      properties:
+        messages:
+          type: array
+          description: Новые сообщения агента (role=agent). id и created_at проставляет бэкенд.
+          items:
+            type: object
+            required: [text, blocks]
+            properties:
+              text: { type: string }
+              blocks:
+                type: array
+                items: { $ref: "openapi.yaml#/components/schemas/Block" }
+        state: { $ref: "openapi.yaml#/components/schemas/TripState" }
+        trace:
+          type: array
+          items: { $ref: "openapi.yaml#/components/schemas/TraceStep" }
+        llm_mode: { type: string, enum: [gigachat, openai, none] }
+
+    ValidateRequest:
+      type: object
+      required: [bundle, brief]
+      properties:
+        bundle: { $ref: "openapi.yaml#/components/schemas/BundleCard" }
+        brief: { $ref: "openapi.yaml#/components/schemas/TripBrief" }
+
+    ValidateResponse:
+      type: object
+      required: [ok, checks]
+      properties:
+        ok: { type: boolean, description: "false — есть хотя бы один fail" }
+        checks:
+          type: array
+          items: { $ref: "openapi.yaml#/components/schemas/ConnectionCheck" }
+
+    LlmStatus:
+      type: object
+      required: [provider, ok]
+      properties:
+        provider: { type: string, enum: [gigachat, openai, none] }
+        model: { type: [string, "null"] }
+        ok: { type: boolean }
+        latency_ms: { type: [integer, "null"] }
+        error: { type: [string, "null"] }
