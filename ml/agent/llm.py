@@ -1,8 +1,10 @@
 """LLM-шлюз: выбор провайдера и одна очередь на все вызовы (личный ключ GigaChat держит один запрос)."""
 
 import asyncio
+import json
 import logging
 import os
+import re
 import time
 
 PROVIDER = os.getenv("LLM_PROVIDER", "none").lower()
@@ -58,6 +60,20 @@ async def complete(messages: list[tuple[str, str]] | str) -> str:
                 log.warning("GigaChat 429, повтор через %.1f с", 1.5 * (attempt + 1))
                 await asyncio.sleep(1.5 * (attempt + 1))
     raise RuntimeError("недостижимо")
+
+
+def extract_json(text: str) -> dict:
+    """JSON-объект из ответа модели: без markdown и болтовни вокруг. Схема вместо значений — ошибка."""
+    text = re.sub(r"```(?:json)?", "", text).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("в ответе нет JSON-объекта")
+    data = json.loads(text[start:end + 1])
+    if not isinstance(data, dict):
+        raise ValueError("ожидался объект")
+    if "properties" in data and "type" in data:  # GigaChat иногда возвращает схему вместо значения
+        raise ValueError("вернул схему вместо значений")
+    return data
 
 
 async def status() -> dict:

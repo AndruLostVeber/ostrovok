@@ -53,6 +53,16 @@ def test_comfort_has_no_warnings_when_possible(day):
         assert all(ch["status"] == "ok" for ch in pick_bundles(combos, b)["comfort"]["checks"])
 
 
+@pytest.mark.parametrize("budget", [None, 130000, 150000, 170000, 250000])
+@pytest.mark.parametrize("day", DATES[::4])
+def test_comfort_is_more_comfortable_than_balanced(day, budget):
+    b = brief(children_ages=[5], budget_rub=budget)
+    combos = combos_for(b, day)
+    picks = pick_bundles(combos, b)
+    if any(c["comfort"] > picks["balanced"]["comfort"] for c in combos if c is not picks["cheapest"]):
+        assert picks["comfort"]["comfort"] > picks["balanced"]["comfort"]
+
+
 @pytest.mark.parametrize("day", DATES)
 def test_three_different_bundles(day):
     picks = pick_bundles(combos_for(brief(), day), brief())
