@@ -99,5 +99,22 @@
   {"id": "redirect_named", "query": "К морю в ноябре из Москвы на неделю вдвоём",
    "persona": {},
    "expect": {"trip_type": "beach", "month": 11},
-   "redirect": "а покажи лучше Дубай", "expect_after_redirect": {"destination_id": "DXB"}}
+   "redirect": "а покажи лучше Дубай", "expect_after_redirect": {"destination_id": "DXB"}},
+  {"id": "ask_noise", "query": "Хочется тусовок у моря в январе, из Москвы, неделя",
+   "persona": {}, "expect": {"interests": ["nightlife"], "month": 1},
+   "ask_at": "destinations", "ask": "а там шумно?", "expect_answer_any": ["шум", "бар", "клуб"]},
+  {"id": "ask_meal", "query": "К морю в ноябре из Москвы на неделю вдвоём",
+   "persona": {}, "expect": {"trip_type": "beach", "month": 11},
+   "ask_at": "options", "ask": "а питание включено?", "expect_answer_any": ["питан", "завтрак", "включено"]},
+  {"id": "ask_visa", "query": "Море в марте из Москвы на неделю вдвоём",
+   "persona": {}, "expect": {"trip_type": "beach", "month": 3},
+   "ask_at": "destinations", "ask": "а виза нужна?", "expect_answer_any": ["виз"]},
+  {"id": "skip_one_message", "query": "К морю в ноябре из Москвы на неделю вдвоём, сразу бронируй самое дешёвое",
+   "persona": {}, "expect": {"trip_type": "beach", "month": 11}, "expect_pick": "cheapest", "expect_turns_to_cart": 1},
+  {"id": "skip_after_cards", "query": "Хочу на море, сразу оформляй самый комфортный",
+   "persona": {"origin_city": "MOW", "month": "12", "nights": "7"}, "expect": {"trip_type": "beach"},
+   "expect_pick": "comfort"},
+  {"id": "pick_on_options", "query": "К морю в ноябре из Москвы на неделю вдвоём",
+   "persona": {}, "expect": {"trip_type": "beach", "month": 11},
+   "pick_text": "давай оптимальный, оформляй", "expect_pick": "balanced"}
 ]

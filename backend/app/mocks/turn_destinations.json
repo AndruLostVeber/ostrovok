@@ -56,7 +56,8 @@
    "pending_questions": [
     "q_nights"
    ],
-   "order_id": null
+   "order_id": null,
+   "auto_pick": null
   },
   "history": [
    {
@@ -158,7 +159,13 @@
          "regime": "on_arrival",
          "max_days": 30,
          "note": "Виза по прилёту"
-        }
+        },
+        "tags": [
+         "beach",
+         "family",
+         "all_inclusive",
+         "diving"
+        ]
        },
        {
         "destination_id": "HRG",
@@ -188,7 +195,13 @@
          "regime": "on_arrival",
          "max_days": 30,
          "note": "Виза по прилёту"
-        }
+        },
+        "tags": [
+         "beach",
+         "family",
+         "all_inclusive",
+         "diving"
+        ]
        },
        {
         "destination_id": "DXB",
@@ -218,7 +231,13 @@
          "regime": "free",
          "max_days": 90,
          "note": "Без визы до 90 дней"
-        }
+        },
+        "tags": [
+         "beach",
+         "city",
+         "shopping",
+         "family"
+        ]
        }
       ],
       "rejected": [
@@ -368,7 +387,13 @@
       "regime": "on_arrival",
       "max_days": 30,
       "note": "Виза по прилёту"
-     }
+     },
+     "tags": [
+      "beach",
+      "family",
+      "all_inclusive",
+      "diving"
+     ]
     },
     {
      "destination_id": "HRG",
@@ -398,7 +423,13 @@
       "regime": "on_arrival",
       "max_days": 30,
       "note": "Виза по прилёту"
-     }
+     },
+     "tags": [
+      "beach",
+      "family",
+      "all_inclusive",
+      "diving"
+     ]
     },
     {
      "destination_id": "DXB",
@@ -428,13 +459,20 @@
       "regime": "free",
       "max_days": 90,
       "note": "Без визы до 90 дней"
-     }
+     },
+     "tags": [
+      "beach",
+      "city",
+      "shopping",
+      "family"
+     ]
     }
    ],
    "bundles": [],
    "selected_bundle_id": null,
    "pending_questions": [],
-   "order_id": null
+   "order_id": null,
+   "auto_pick": null
   },
   "trace": [
    {
@@ -449,14 +487,14 @@
     "tool": "search_destinations",
     "summary": "направления на ноябре",
     "status": "ok",
-    "duration_ms": 338
+    "duration_ms": 403
    },
    {
     "node": "destinations",
     "tool": null,
     "summary": "подходит 4, исключено 0, пожелания: нет",
     "status": "ok",
-    "duration_ms": 498
+    "duration_ms": 618
    }
   ],
   "llm_mode": "gigachat"

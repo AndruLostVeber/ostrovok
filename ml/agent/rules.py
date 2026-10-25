@@ -116,6 +116,27 @@ def parse_redirect(text: str) -> dict:
     return out
 
 
+PICK_VERBS = r"брон|оформ|бери|берём|берем|возьм|выбира|покупа|давай|хочу|оплач"
+PICKS = [("cheapest", r"(?:сам\w*|подешевле)\s+(?:дешев|выгодн|бюджетн)|самый дешёвый|подешевле"),
+         ("balanced", r"оптимальн|сбалансир"),
+         ("comfort", r"комфортн\w*\s+вариант|сам\w*\s+комфортн|\bкомфортн(?:ый|ое|ую)\b|подороже|премиум")]
+QUESTION_START = (r"^(?:а\s+)?(?:там|есть ли|можно ли|сколько|какая|какой|какие|какое|нужна ли|нужен ли|нужно ли|"
+                  r"будет ли|правда ли|насколько|далеко ли|почему|а что с|что с)\b")
+
+
+def parse_pick(text: str) -> str | None:
+    """«сразу бронируй самое дешёвое» → cheapest. Нужен глагол выбора, иначе «комфортно с детьми» — не выбор."""
+    t = text.lower().replace("ё", "е")
+    if not re.search(PICK_VERBS, t):
+        return None
+    return next((label for label, pattern in PICKS if re.search(pattern.replace("ё", "е"), t)), None)
+
+
+def is_question(text: str) -> bool:
+    t = text.lower().strip().replace("ё", "е")
+    return t.endswith("?") or bool(re.search(QUESTION_START, t))
+
+
 def default_date_from(month: int, today: date | None = None) -> str:
     """Вторая суббота месяца в ближайшем будущем."""
     today = today or date.today()

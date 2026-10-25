@@ -493,7 +493,8 @@ components:
         warnings: { type: array, items: { type: string }, description: "например «вода прохладнее, чем просили»" }
         climate: { $ref: "#/components/schemas/Climate" }
         travel: { $ref: "#/components/schemas/TravelInfo" }
-        price_from_rub: { type: integer, description: "Ориентир за всю поездку на всех" }
+        price_from_rub: { type: integer, description: "Реальный минимум за всю поездку на всех на выбранные даты" }
+        tags: { type: array, items: { type: string }, description: "beach, family, nightlife, diving, ... — для ответов на вопросы" }
         visa: { $ref: "#/components/schemas/VisaInfo" }
         fit_score: { type: number, minimum: 0, maximum: 1 }
 
@@ -660,6 +661,10 @@ components:
         selected_bundle_id: { type: [string, "null"] }
         pending_questions: { type: array, items: { type: string }, description: "question_id без ответа" }
         order_id: { type: [string, "null"] }
+        auto_pick:
+          type: [string, "null"]
+          enum: [cheapest, balanced, comfort, null]
+          description: "«Сразу бронируй самое дешёвое» — какой пакет агент положит в корзину, как только соберёт варианты"
 
     TraceStep:
       type: object

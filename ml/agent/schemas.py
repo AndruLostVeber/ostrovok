@@ -44,6 +44,7 @@ class TripState(BaseModel):
     selected_bundle_id: str | None = None
     pending_questions: list[str] = []
     order_id: str | None = None
+    auto_pick: Literal["cheapest", "balanced", "comfort"] | None = None
 
 
 class TurnEvent(BaseModel):

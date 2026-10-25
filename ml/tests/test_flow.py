@@ -152,6 +152,74 @@ def test_date_without_month_sets_month(monkeypatch):
     assert chat.state["brief"]["destination_id"] == "KZN" and chat.state["stage"] == "options"
 
 
+def bundle_label(chat):
+    return next(b["label"] for b in chat.state["bundles"] if b["bundle_id"] == chat.state["selected_bundle_id"])
+
+
+def test_skip_to_cart_in_one_message():
+    chat = Chat()
+    resp = chat.say(BASE + ", сразу бронируй самое дешёвое")
+    assert chat.state["stage"] == "cart" and bundle_label(chat) == "cheapest"
+    assert chat.state["brief"].get("budget_rub") is None, "«самое дешёвое» — выбор, а не бюджет"
+    assert "Оплатить" in resp["messages"][-1]["text"], "оплата — только по клику пользователя"
+
+
+def test_skip_survives_clarification():
+    chat = Chat()
+    resp = chat.say("Хочу на море, сразу оформляй самый комфортный")
+    cards = [b for m in resp["messages"] for b in m["blocks"] if b["type"] == "question_card"]
+    assert cards and chat.state["auto_pick"] == "comfort"
+    answers = {"q_origin": "MOW", "q_month": "11", "q_nights": "7"}
+    for card in cards:
+        chat.say(action={"type": "answer_question", "question_id": card["question_id"],
+                         "option_ids": [answers[card["question_id"]]]})
+    assert chat.state["stage"] == "cart" and bundle_label(chat) == "comfort"
+
+
+def test_pick_on_options_screen():
+    chat = Chat()
+    first = chat.cards(chat.say(BASE))
+    chat.say(action={"type": "select_destination", "destination_id": first[0]["destination_id"]})
+    chat.say("давай оптимальный, оформляй")
+    assert chat.state["stage"] == "cart" and bundle_label(chat) == "balanced"
+
+
+def test_question_answers_from_facts_without_changes():
+    chat = Chat()
+    chat.cards(chat.say("хочется тусовок у моря в январе, из Москвы, неделя"))
+    before = {k: v for k, v in chat.state.items()}
+    resp = chat.say("а там шумно?")
+    text = resp["messages"][0]["text"]
+    assert "шумно" in text and "Не нашёл" not in text
+    assert chat.state == before, "вопрос ничего не меняет в поездке"
+    assert resp["trace"][-1]["node"] == "answer"
+
+
+def test_question_on_options_uses_bundle_facts():
+    chat = Chat()
+    first = chat.cards(chat.say(BASE))
+    chat.say(action={"type": "select_destination", "destination_id": first[0]["destination_id"]})
+    text = chat.say("а питание включено?")["messages"][0]["text"]
+    assert all(title in text for title in ("Самый выгодный", "Оптимальный", "Комфортный"))
+
+
+def test_unknown_question_is_honest():
+    chat = Chat()
+    chat.say(BASE)
+    text = chat.say("а wi-fi в номере быстрый?")["messages"][0]["text"]
+    assert "нет" in text.lower()
+
+
+def test_replan_with_question_mark_is_still_replan():
+    chat = Chat()
+    first = chat.cards(chat.say(BASE))
+    chat.say(action={"type": "select_destination", "destination_id": first[0]["destination_id"]})
+    old = chat.state["brief"]["date_from"]
+    resp = chat.say("а если на два дня позже?")
+    assert chat.state["brief"]["date_from"] != old
+    assert any(b["type"] == "plan_diff" for m in resp["messages"] for b in m["blocks"])
+
+
 def test_assumed_travel_limit_is_soft():
     chat = Chat()
     resp = chat.say("в марте на море без визы с двумя детьми 4 и 6 лет из Москвы на неделю")
