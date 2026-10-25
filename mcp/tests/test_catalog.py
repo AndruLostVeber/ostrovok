@@ -18,8 +18,8 @@ def test_beach_in_november_needs_warm_sea_and_air():
 
 
 def test_thresholds_are_adjustable():
-    strict = catalog.search_destinations(11, "MOW", "beach")
-    loose = catalog.search_destinations(11, "MOW", "beach", min_sea_c=22, min_air_c=20)
+    strict = catalog.search_destinations(11, "MOW", "beach", limit=40)
+    loose = catalog.search_destinations(11, "MOW", "beach", min_sea_c=22, min_air_c=20, limit=40)
     assert len(loose["items"]) > len(strict["items"])
 
 
@@ -62,6 +62,32 @@ def test_availability_depends_on_dates():
     days = [f"2026-11-{d:02d}" for d in range(1, 15)]
     sizes = {len(catalog.search_hotels("HRG", d, 7, 2)) for d in days}
     assert len(sizes) > 1
+
+
+def test_catalog_size_and_sea_data():
+    dests = catalog.destinations()
+    assert 25 <= len(dests) <= 30
+    for d in dests.values():
+        for m in range(1, 13):
+            sea = catalog.get_climate(d["id"], m)["sea_c"]
+            assert (sea is not None) == ("beach" in d["tags"]), f"{d['id']}: вода есть ровно у пляжных"
+
+
+def test_price_estimate_is_real_minimum():
+    found = catalog.search_destinations(11, "MOW", "beach", nights=7, adults=2, date_out="2026-11-14")
+    hrg = next(d for d in found["items"] if d["destination_id"] == "HRG")
+    t = catalog.search_transport("MOW", "HRG", "2026-11-14", 7, 2)
+    hotels = catalog.search_hotels("HRG", "2026-11-14", 7, 2)
+    cheapest_hotel = min(r["total_rub"] for h in hotels for r in h["rates"])
+    cheapest_way = min(s["price_rub"] for s in t["outbound"]) + min(s["price_rub"] for s in t["return"])
+    assert hrg["est_total_rub"] >= cheapest_hotel + cheapest_way  # плюс трансферы
+    assert hrg["est_total_rub"] <= cheapest_hotel + cheapest_way + 10000
+
+
+def test_price_estimate_follows_dates():
+    a = catalog.search_destinations(11, "MOW", "beach", date_out="2026-11-07")["items"]
+    b = catalog.search_destinations(11, "MOW", "beach", date_out="2026-11-21")["items"]
+    assert {d["destination_id"]: d["est_total_rub"] for d in a} != {d["destination_id"]: d["est_total_rub"] for d in b}
 
 
 def test_train_only_where_it_runs():

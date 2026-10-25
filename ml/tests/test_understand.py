@@ -59,6 +59,12 @@ def test_broken_json_still_errors():
         llm.extract_json('{"month": 5, "pets": ')
 
 
+def test_month_safety_net(fake_llm):
+    fake_llm('{"origin_city": "MOW", "nights": 2, "destination": "Казань"}')
+    res = run("Из Москвы в Казань на поезде на три дня в ноябре")
+    assert res.patch["month"] == 11 and res.patch["nights"] == 2, "месяц добавлен, остальное — как сказала модель"
+
+
 def test_reask_once_after_garbage(fake_llm):
     calls = fake_llm("не понимаю", '{"month": 5}')
     assert run("в мае").patch == {"month": 5}

@@ -63,12 +63,14 @@ async def complete(messages: list[tuple[str, str]] | str) -> str:
     raise RuntimeError("недостижимо")
 
 
-def _loads_lenient(chunk: str):
-    """Типичные огрехи модели: висячая запятая и одинарные кавычки. Остальное — честная ошибка."""
+def _loads_lenient(chunk: str, second_key: str = "tradeoffs"):
+    """Типичные огрехи модели: висячая запятая, одинарные кавычки и потерянный ключ второго списка —
+    GigaChat пишет {"why": [...], [...]} вместо {"why": [...], "tradeoffs": [...]}. Остальное — честная ошибка."""
     try:
         return json.loads(chunk)
     except json.JSONDecodeError as exc:
         fixed = re.sub(r",\s*([}\]])", r"\1", chunk)
+        fixed = re.sub(r"(\]\s*,\s*)(\[)", rf'\1"{second_key}": \2', fixed)
         try:
             return json.loads(fixed)
         except json.JSONDecodeError:

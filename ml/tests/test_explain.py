@@ -108,6 +108,17 @@ def test_without_llm_no_call(monkeypatch):
     assert res.explanations["cheapest"]["why"] == ["шаблон cheapest"] and res.summary is None
 
 
+def test_lost_tradeoffs_key_is_repaired(fake_llm):
+    # ровно так GigaChat ломает JSON в объяснениях (пойман в логах прогона метрик)
+    broken = ('{"summary": "Советую оптимальный.", "cheapest": {"why": ["Самый недорогой"], ["Прилёт в 05:34"]}, '
+              '"balanced": {"why": ["Прилёт в 15:55"], []}, "comfort": {"why": ["Отель 4 звезды"], ["Дороже"]}}')
+    calls = fake_llm(broken)
+    res = run()
+    assert len(calls) == 1, "починили без переспроса"
+    assert res.explanations["cheapest"]["tradeoffs"] == ["Прилёт в 05:34"]
+    assert res.explanations["balanced"]["tradeoffs"] == []
+
+
 def test_polish_matches_storefront_style():
     assert ex._polish("Цена 209794 руб, отель 4* .") == "Цена 209 794 ₽, отель 4★"
 
