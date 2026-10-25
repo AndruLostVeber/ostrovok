@@ -337,6 +337,9 @@ button:disabled { cursor: default; opacity: 0.5; }
 .toggles { display: flex; flex-direction: column; gap: 6px; }
 .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
 .toggle input { width: auto; accent-color: var(--brand); }
+.chip--removable { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.chip--removable .icon-btn { width: 20px; height: 20px; color: inherit; }
+.excluded { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .weights { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .weights legend { font-size: 12.5px; font-weight: 700; color: var(--ink-2); padding: 0 4px; }
 .brief__actions { display: flex; align-items: center; gap: 12px; padding: 8px 0 4px; }

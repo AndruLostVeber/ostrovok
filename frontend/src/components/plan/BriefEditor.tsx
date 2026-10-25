@@ -12,7 +12,14 @@ const TRIP_TYPES: { id: TripType; label: string }[] = [
   { id: "beach", label: "Пляж" }, { id: "city", label: "Город" }, { id: "mountains", label: "Горы" }, { id: "any", label: "Любой" },
 ];
 const EDITABLE: (keyof TripBrief)[] = ["origin_city", "month", "date_from", "nights", "adults", "children_ages", "pets",
-  "budget_rub", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "weights"];
+  "budget_rub", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "weights", "interests",
+  "excluded_destinations"];
+// подписи пожеланий — тот же словарь, что в ml/agent/hints.py
+const INTEREST_NAMES: Record<string, string> = {
+  romantic: "Романтика", nightlife: "Ночная жизнь", diving: "Снорклинг и дайвинг", quiet: "Спокойный отдых",
+  shopping: "Шопинг", food: "Гастрономия", culture: "Экскурсии", nature: "Природа", all_inclusive: "Всё включено",
+  direct_flight: "Без пересадок", beachfront: "У самого моря", flexible: "Гибкая отмена", seniors: "С пожилыми",
+};
 
 type Props = { brief: TripBrief; busy: boolean; onApply: (patch: Partial<TripBrief>) => void };
 
@@ -116,6 +123,27 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
           <label className="toggle"><input type="checkbox" checked={!!draft.visa_free_only} onChange={(e) => set("visa_free_only", e.target.checked)} /> Без визы</label>
         </div>
       </div>
+
+      {!!draft.interests?.length && (
+        <Field label="Пожелания из запроса">
+          <div className="kids">
+            {draft.interests.map((i) => (
+              <span key={i} className="chip chip--removable">
+                {INTEREST_NAMES[i] ?? i}
+                <button type="button" className="icon-btn" aria-label={`Убрать «${INTEREST_NAMES[i] ?? i}»`}
+                  onClick={() => set("interests", draft.interests!.filter((x) => x !== i))}><X size={12} /></button>
+              </span>
+            ))}
+          </div>
+        </Field>
+      )}
+
+      {!!draft.excluded_destinations?.length && (
+        <div className="excluded">
+          <span className="hint">Исключено направлений: {draft.excluded_destinations.length}</span>
+          <button type="button" className="link" onClick={() => set("excluded_destinations", [])}>Вернуть все</button>
+        </div>
+      )}
 
       <fieldset className="weights">
         <legend>Что важнее при сравнении</legend>

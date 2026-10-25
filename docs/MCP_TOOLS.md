@@ -36,7 +36,7 @@ FastMCP, транспорт streamable HTTP: `http://travel-mcp:8002/mcp` вну
     }
   ],
   "rejected": [
-    {"destination_id": "SCH", "city": "Сочи", "reason": "вода 17.9 °C — ниже 24 °C"}
+    {"destination_id": "AER", "city": "Сочи", "country": "Россия", "reason": "вода 17.0 °C — ниже 24.0 °C"}
   ]
 }
 ```

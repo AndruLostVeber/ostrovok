@@ -54,7 +54,8 @@ export interface TripBrief {
   origin_city?: string | null; month?: number | null; date_from?: string | null; nights?: number | null;
   adults: number; children_ages: number[]; pets: boolean; budget_rub?: number | null; trip_type: TripType;
   min_sea_c?: number | null; min_air_c?: number | null; max_travel_hours?: number | null; visa_free_only?: boolean;
-  weights?: Weights; destination_id?: string | null; assumptions: string[]; missing: string[];
+  weights?: Weights; interests?: string[]; excluded_destinations?: string[];
+  destination_id?: string | null; assumptions: string[]; missing: string[];
 }
 export interface TripState {
   stage: Stage; brief: TripBrief; destinations: DestinationCard[]; bundles: BundleCard[];

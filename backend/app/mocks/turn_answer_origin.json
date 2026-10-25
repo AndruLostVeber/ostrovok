@@ -27,20 +27,24 @@
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
-    "max_travel_hours": null,
+    "max_travel_hours": 8.0,
     "visa_free_only": false,
     "weights": {
-     "price": 0.35,
-     "cancellation": 0.1,
-     "meal": 0.1,
-     "location": 0.15,
-     "travel_time": 0.2,
-     "weather": 0.1
+     "price": 0.3,
+     "cancellation": 0.09,
+     "meal": 0.09,
+     "location": 0.17,
+     "travel_time": 0.26,
+     "weather": 0.09
     },
+    "interests": [],
+    "excluded_destinations": [],
     "destination_id": null,
     "assumptions": [
      "budget_rub",
-     "date_from"
+     "date_from",
+     "max_travel_hours",
+     "weights"
     ],
     "missing": [
      "origin_city",
@@ -108,6 +112,11 @@
         "slot": "budget_rub",
         "label": "До 170 000 ₽",
         "assumed": true
+       },
+       {
+        "slot": "max_travel_hours",
+        "label": "Дорога до 8 ч",
+        "assumed": true
        }
       ]
      },
@@ -158,20 +167,24 @@
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
-    "max_travel_hours": null,
+    "max_travel_hours": 8.0,
     "visa_free_only": false,
     "weights": {
-     "price": 0.35,
-     "cancellation": 0.1,
-     "meal": 0.1,
-     "location": 0.15,
-     "travel_time": 0.2,
-     "weather": 0.1
+     "price": 0.3,
+     "cancellation": 0.09,
+     "meal": 0.09,
+     "location": 0.17,
+     "travel_time": 0.26,
+     "weather": 0.09
     },
+    "interests": [],
+    "excluded_destinations": [],
     "destination_id": null,
     "assumptions": [
      "budget_rub",
-     "date_from"
+     "date_from",
+     "max_travel_hours",
+     "weights"
     ],
     "missing": [
      "nights"

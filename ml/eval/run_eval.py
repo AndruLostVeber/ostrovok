@@ -87,6 +87,8 @@ def parse_score(brief: dict, expect: dict) -> tuple[int, int, list[str]]:
         got = brief.get(key)
         if key == "children_ages":
             ok = sorted(got or []) == sorted(want)
+        elif key == "interests":  # пожелания — подмножество: лишнее разумное не ошибка
+            ok = set(want) <= set(got or [])
         elif isinstance(want, (int, float)) and not isinstance(want, bool):
             ok = got is not None and abs(float(got) - want) < 1e-6
         else:
@@ -109,6 +111,7 @@ def answer_for(card: dict, persona: dict) -> dict:
 class Session:
     def __init__(self):
         self.state, self.history, self.agent_time, self.turns, self.llm_calls, self.fallbacks = EMPTY_STATE, [], 0.0, 0, 0, 0
+        self.fallback_notes: list[str] = []
 
     async def send(self, event: dict) -> dict:
         req = AgentTurnRequest(session_id="eval", event=event, state=self.state, history=self.history[-10:])
@@ -122,14 +125,16 @@ class Session:
         self.history += [{"role": "agent", "text": m["text"]} for m in resp["messages"]]
         for step in resp["trace"]:
             self.llm_calls += step.get("tool") == "llm"
-            self.fallbacks += "недоступен" in step["summary"]
+            if "недоступен" in step["summary"]:
+                self.fallbacks += 1
+                self.fallback_notes.append(f"{step['node']}: {step['summary']}")
         return resp
 
 
 async def run_case(case: dict) -> dict:
     s = Session()
     r = {"id": case["id"], "completed": False, "clarifications": 0, "fail_reason": None, "connection_errors": [],
-         "filter_violations": [], "replan": None}
+         "filter_violations": [], "replan": None, "redirect": None, "top_destination_ok": None}
     try:
         await s.send({"kind": "start"})
         resp = await s.send({"kind": "message", "text": case["query"]})
@@ -147,6 +152,14 @@ async def run_case(case: dict) -> dict:
                 r.setdefault("time_to_first_rec", round(s.agent_time, 2))
                 r.setdefault("turns_to_first_rec", s.turns - 1)
                 r["filter_violations"] += filter_violations(dests[0]["items"], s.state["brief"])
+                top = dests[0]["items"][0]
+                if r["top_destination_ok"] is None and "first_destination_in" in case:
+                    r["top_destination_ok"] = top["destination_id"] in case["first_destination_in"]
+                    r["top_destination"] = top["city"]
+                if r["top_destination_ok"] is None and "first_destination_not_country" in case:
+                    r["top_destination_ok"] = all(c["country"] != case["first_destination_not_country"]
+                                                  for c in dests[0]["items"])
+                    r["top_destination"] = ", ".join(c["city"] for c in dests[0]["items"])
                 resp = await s.send({"kind": "action", "action": {"type": "select_destination",
                                                                    "destination_id": dests[0]["items"][0]["destination_id"]}})
                 continue
@@ -160,6 +173,10 @@ async def run_case(case: dict) -> dict:
                 r["balanced_warnings"] = sum(c["status"] == "warn" for c in balanced["checks"])
                 budget = s.state["brief"].get("budget_rub")
                 r["balanced_in_budget"] = None if not budget else balanced["total_rub"] <= budget
+                if case.get("redirect") and r["redirect"] is None:
+                    resp = await s.send({"kind": "message", "text": case["redirect"]})
+                    r["redirect"] = check_redirect(s.state, resp, case["expect_after_redirect"])
+                    continue
                 if case.get("replan") and not replanned:
                     replanned = True
                     before = json.loads(json.dumps(s.state["brief"]))
@@ -181,8 +198,26 @@ async def run_case(case: dict) -> dict:
             r["fail_reason"] = "превышено число ходов"
     except Exception as exc:
         r["fail_reason"] = f"{type(exc).__name__}: {exc}"[:200]
-    r.update(agent_time=round(s.agent_time, 2), turns=s.turns, llm_calls=s.llm_calls, fallbacks=s.fallbacks)
+    r.update(agent_time=round(s.agent_time, 2), turns=s.turns, llm_calls=s.llm_calls, fallbacks=s.fallbacks,
+             fallback_notes=s.fallback_notes)
     return r
+
+
+def check_redirect(state: dict, resp: dict, expect: dict) -> dict:
+    """«Давай другую страну» / «покажи лучше Дубай» на экране пакетов."""
+    problems = []
+    if "destination_id" in expect:
+        if state["brief"].get("destination_id") != expect["destination_id"]:
+            problems.append(f"направление {state['brief'].get('destination_id')}, ждали {expect['destination_id']}")
+        elif not blocks_of(resp, "bundle_comparison"):
+            problems.append("нет пакетов для нового направления")
+    if "not_country" in expect:
+        cards = [c for b in blocks_of(resp, "destination_cards") for c in b["items"]]
+        if not cards:
+            problems.append("не показал новые направления")
+        elif any(c["country"] == expect["not_country"] for c in cards):
+            problems.append(f"снова предложил {expect['not_country']}")
+    return {"ok": not problems, "problems": problems}
 
 
 def check_replan(before: dict, after: dict, resp: dict, expect: dict) -> dict:
@@ -206,6 +241,8 @@ def summarize(results: list[dict]) -> dict:
     n = len(results)
     times = sorted(r["time_to_first_rec"] for r in results if "time_to_first_rec" in r)
     replans = [r["replan"] for r in results if r["replan"] is not None]
+    redirects = [r["redirect"] for r in results if r.get("redirect") is not None]
+    tops = [r["top_destination_ok"] for r in results if r.get("top_destination_ok") is not None]
     budgets = [r["balanced_in_budget"] for r in results if r.get("balanced_in_budget") is not None]
     warns = [r["balanced_warnings"] for r in results if "balanced_warnings" in r]
     return {
@@ -222,6 +259,8 @@ def summarize(results: list[dict]) -> dict:
         "balanced_without_warnings": f"{sum(w == 0 for w in warns)}/{len(warns)}",
         "balanced_in_budget": f"{sum(budgets)}/{len(budgets)}",
         "replans_ok": f"{sum(x['ok'] for x in replans)}/{len(replans)}",
+        "redirects_ok": f"{sum(x['ok'] for x in redirects)}/{len(redirects)}",
+        "wishes_top_ok": f"{sum(tops)}/{len(tops)}",
         "llm_calls_avg": round(statistics.mean(r["llm_calls"] for r in results), 2),
         "llm_fallbacks": sum(r["fallbacks"] for r in results),
         "agent_time_avg_s": round(statistics.mean(r["agent_time"] for r in results), 2),
@@ -254,6 +293,8 @@ ROWS = [("Доведено до корзины", lambda s: f"{s['completed']}/{s
         ("«Оптимальный» без предупреждений", lambda s: s["balanced_without_warnings"]),
         ("«Оптимальный» в рамках бюджета", lambda s: s["balanced_in_budget"]),
         ("Пересборка без поиска с нуля", lambda s: s["replans_ok"]),
+        ("Смена направления по ходу («другую страну», «покажи Дубай»)", lambda s: s.get("redirects_ok", "—")),
+        ("Пожелания и исключения учтены в первой выдаче", lambda s: s.get("wishes_top_ok", "—")),
         ("Вызовов LLM на сценарий / откатов на правила", lambda s: f"{s['llm_calls_avg']} / {s['llm_fallbacks']}"),
         ("Время агента на сценарий (среднее)", lambda s: f"{s['agent_time_avg_s']} с")]
 
@@ -274,10 +315,13 @@ def write_report(runs: dict[str, tuple[list[dict], dict]]) -> Path:
         for r in results:
             issues = r["parse_misses"] if "parse_misses" in r else []
             issues = issues + r["connection_errors"] + r["filter_violations"] + ((r["replan"] or {}).get("problems") or [])
+            issues += (r.get("redirect") or {}).get("problems") or []
+            if r.get("top_destination_ok") is False:
+                issues.append(f"первым предложил: {r.get('top_destination')}")
             if r["fail_reason"]:
                 issues = [r["fail_reason"]] + issues
             if r["fallbacks"]:
-                issues.append(f"откат на правила/шаблоны: {r['fallbacks']}")
+                issues.append("откат на правила/шаблоны — " + "; ".join(r.get("fallback_notes") or [str(r["fallbacks"])]))
             replan = "—" if r["replan"] is None else ("✓" if r["replan"]["ok"] else "✗")
             lines.append(f"| {r['id']} | {'✓' if r['completed'] else '✗'} | {r.get('parse_ok', 0)}/{r.get('parse_total', 0)} | "
                          f"{r['clarifications']} | {r.get('time_to_first_rec', '—')} с | {replan} | {'; '.join(issues) or '—'} |")

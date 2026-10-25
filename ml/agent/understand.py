@@ -14,11 +14,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from agent import llm, rules
+from agent import hints, llm, rules
 
 log = logging.getLogger("agent.understand")
 BRIEF_KEYS = ["origin_city", "month", "date_from", "nights", "adults", "children_ages", "pets", "budget_rub",
-              "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only"]
+              "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "interests"]
 # бюджет «словами» на неделю: взрослый / ребёнок
 BUDGET_PER_WEEK = {"low": (65000, 35000), "mid": (120000, 60000)}
 
@@ -38,17 +38,23 @@ PROMPT = """Ты — модуль разбора запросов ассисте
 - pets — едет питомец (true).
 - budget_rub — бюджет на всю поездку на всех, если назван числом: «150 тысяч» = 150000. «Бюджет меньше» — текущий минус 20%.
 - budget_level — если бюджет сказан словами: low («недорого», «эконом»), mid, high («не экономим», «без ограничений»).
-- trip_type — beach (море, пляж, купаться, остров), city (город, экскурсии, еда), mountains (горы, лыжи, походы) или any.
+- trip_type — beach (море, пляж, купаться, остров, понырять, снорклинг), city (город, экскурсии, еда), mountains (горы, лыжи, походы) или any.
 - min_sea_c, min_air_c — только если названа температура воды или воздуха.
 - max_travel_hours — «без долгих перелётов» = 6, «недалеко» = 4, «не больше N часов» = N.
 - visa_free_only — true, если просят без визы.
-- destination — город или страна, если человек выбирает конкретное место («давай Хургаду»).
+- destination — город или страна, если человек выбирает конкретное место («давай Хургаду», «покажи лучше Дубай»).
+- change_destination — "country", если просит другую страну («давай другую страну»); "place", если просто другое место («не нравится, что ещё есть?»).
+- exclude — список городов или стран, которые человек не хочет («только не Египет», «кроме Турции»).
+- interests — пожелания списком, только из этих: romantic (медовый месяц, романтика), nightlife (тусовки, клубы), diving (снорклинг, нырять), quiet (тихо, спокойно), shopping, food (вкусная еда), culture (экскурсии, музеи), nature (природа), all_inclusive («всё включено»), direct_flight (без пересадок), beachfront (первая линия), flexible (планы могут поменяться), seniors (с пожилыми родителями, с бабушкой).
 
 Пример. Сообщение: «Хотим с женой и сыном 8 лет к морю в мае на неделю, тысяч за 200, без визы»
 Ответ: {{"adults": 2, "children_ages": [8], "trip_type": "beach", "month": 5, "nights": 7, "budget_rub": 200000, "visa_free_only": true}}
 
 Пример. Известно date_from 2026-11-14. Сообщение: «а если на три дня позже и с нами собака?»
-Ответ: {{"date_from": "2026-11-17", "pets": true}}"""
+Ответ: {{"date_from": "2026-11-17", "pets": true}}
+
+Пример. Сообщение: «медовый месяц, хотим понырять, только не Египет»
+Ответ: {{"interests": ["romantic", "diving"], "exclude": ["Египет"]}}"""
 
 
 class Understood(BaseModel):
@@ -69,6 +75,19 @@ class Understood(BaseModel):
     max_travel_hours: float | None = Field(None, gt=0, le=48)
     visa_free_only: bool | None = None
     destination: str | None = None
+    change_destination: Literal["country", "place"] | None = None
+    exclude: list[str] | None = None
+    interests: list[str] | None = None
+
+    @field_validator("interests")
+    @classmethod
+    def known_interests(cls, v: list[str] | None) -> list[str] | None:
+        return hints.clean(v) or None
+
+    @field_validator("change_destination", mode="before")
+    @classmethod
+    def change_flag(cls, v):
+        return "place" if v is True else (None if v is False else v)
 
     @field_validator("origin_city")
     @classmethod
@@ -87,6 +106,8 @@ class Result:
     assumed: dict = field(default_factory=dict)     # принято по умолчанию
     notes: list[str] = field(default_factory=list)  # что сказать пользователю
     destination: str | None = None
+    change_destination: str | None = None             # "country" | "place"
+    exclude: list[str] = field(default_factory=list)
     trace: dict = field(default_factory=dict)
 
 
@@ -112,6 +133,9 @@ def _from_rules(text: str, brief: dict) -> Understood:
         data["date_from"] = (date.fromisoformat(brief["date_from"]) + timedelta(days=shift["days"])).isoformat()
     if "budget_k" in shift and brief.get("budget_rub"):
         data["budget_rub"] = int(brief["budget_rub"] * shift["budget_k"])
+    data.update(rules.parse_redirect(text))
+    if found := hints.from_text(text):
+        data["interests"] = found
     return Understood.model_validate(data)
 
 
@@ -132,6 +156,9 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
         try:
             u = await _ask_llm(text, brief, history)
             source = "llm"
+            # страховка: явные слова-маркеры («с бабушкой», «понырять») словарь ловит надёжнее модели
+            if extra := hints.from_text(text):
+                u.interests = hints.clean([*(u.interests or []), *extra])
         except Exception as exc:  # сеть, лимит, мусор в ответе — не роняем ход
             error = f"{type(exc).__name__}: {exc}"[:200]
             log.warning("LLM-разбор не удался, беру правила: %s", error)
@@ -140,7 +167,10 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
         u = _from_rules(text, brief)
 
     data = u.model_dump(exclude_none=True)
-    res = Result(destination=data.pop("destination", None))
+    res = Result(destination=data.pop("destination", None), change_destination=data.pop("change_destination", None),
+                 exclude=data.pop("exclude", []))
+    if "interests" in data:  # пожелания копятся: «и чтобы тихо» не стирает «дайвинг»
+        data["interests"] = hints.clean([*(brief.get("interests") or []), *data["interests"]])
     if other := data.pop("origin_other", None):
         res.notes.append(f"Вылет из города «{other}» пока не поддерживаю — выберите один из списка.")
     if level := data.pop("budget_level", None):
@@ -154,7 +184,10 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
         data["date_from"] = data["date_from"].isoformat()
     res.patch = data
 
-    found = ", ".join([*data, *res.assumed]) or "ничего нового"
+    extra = ([f"другое направление ({res.change_destination})"] if res.change_destination else []) + \
+        ([f"исключить {', '.join(res.exclude)}"] if res.exclude else []) + \
+        ([f"выбрать {res.destination}"] if res.destination else [])
+    found = ", ".join([*data, *res.assumed, *extra]) or "ничего нового"
     summary = f"{'LLM' if source == 'llm' else 'правила'}: {found}" + (f" (LLM недоступен: {error})" if error else "")
     res.trace = {"node": "parse", "tool": "llm" if source == "llm" else None, "summary": summary,
                  "status": "ok", "duration_ms": int((time.perf_counter() - started) * 1000)}

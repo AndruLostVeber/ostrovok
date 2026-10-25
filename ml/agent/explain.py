@@ -101,9 +101,14 @@ async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]
             try:
                 answer = Answer.model_validate(llm.extract_json(raw))
             except (ValueError, ValidationError) as exc:
-                log.info("переспрашиваю LLM: %s", exc)
+                log.info("переспрашиваю LLM: %s | ответ: %s", exc, raw[:600])
                 messages += [("ai", raw), ("human", f"Ответ не подошёл: {str(exc)[:200]}. Верни только JSON-объект.")]
-                answer = Answer.model_validate(llm.extract_json(await llm.complete(messages)))
+                raw = await llm.complete(messages)
+                try:
+                    answer = Answer.model_validate(llm.extract_json(raw))
+                except (ValueError, ValidationError):
+                    log.warning("LLM дважды вернул негодный JSON: %s", raw[:600])
+                    raise
             for label in LABELS:
                 expl: Expl | None = getattr(answer, label)
                 if expl is None or not expl.why or label not in res.explanations:
@@ -120,7 +125,7 @@ async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]
             rest = [label for label in LABELS if label not in used]
             note = f"LLM объяснил {len(used)} из 3" + (f", шаблон: {', '.join(rest)}" if rest else "")
         except Exception as exc:  # сеть, лимит, мусор — объяснения всё равно будут
-            note = f"шаблоны (LLM недоступен: {type(exc).__name__})"
+            note = f"шаблоны (LLM недоступен: {type(exc).__name__}: {str(exc)[:80]})"
             log.warning("LLM-объяснения не удались: %s", exc)
     res.trace = {"node": "explain", "tool": "llm" if used else None, "summary": note, "status": "ok",
                  "duration_ms": int((time.perf_counter() - started) * 1000)}

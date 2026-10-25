@@ -44,7 +44,7 @@ def parse_text(text: str) -> dict:
     if m := re.search(r"(\d+|\w+)\s*(ноч|дн|день|дней|суток)", t):
         if (n := _num(m.group(1))) and "позже" not in t and "раньше" not in t:
             patch["nights"] = n
-    if re.search(r"на\s+недел", t):
+    if re.search(r"\bнедел[юяиь]", t):  # «на неделю», «неделя», «недельку»
         patch["nights"] = 7
     if re.search(r"на\s+две\s+недел|на\s+2\s+недел", t):
         patch["nights"] = 14
@@ -72,7 +72,7 @@ def parse_text(text: str) -> dict:
     elif re.search(r"без ограничен|не эконом|роскош|люкс", t):
         patch["budget_level"] = "high"
 
-    if re.search(r"мор|пляж|купат|остров|загора", t):
+    if re.search(r"мор|пляж|купат|остров|загора|нырят|снорк|дайв", t):
         patch["trip_type"] = "beach"
     elif re.search(r"гор[аыу]|лыж|поход", t):
         patch["trip_type"] = "mountains"
@@ -97,6 +97,22 @@ def parse_shift(text: str) -> dict:
             out["days"] = n if m.group(2) == "позже" else -n
     if re.search(r"бюджет\w*\s+(?:по)?(?:меньше|ниже)|(?:по)?меньше\s+бюджет|подешевле|дешевле", t):
         out["budget_k"] = 0.8
+    return out
+
+
+def parse_redirect(text: str) -> dict:
+    """Смена направления: «давай другую страну», «только не Египет», «покажи лучше Дубай»."""
+    t = text.lower().replace("ё", "е")
+    out: dict = {}
+    if re.search(r"друг\w*\s+стран", t):
+        out["change_destination"] = "country"
+    elif re.search(r"друг\w*\s+(?:направлен|мест)|что[- ]?(?:то|нибудь)\s+друг|не нрав", t):
+        out["change_destination"] = "place"
+    if excluded := re.findall(r"(?:кроме|только не|не хочу в|но не)\s+([а-я-]{4,})", t):
+        out["exclude"] = excluded
+    m = re.search(r"(?:давай|покажи|лучше)\s+(?:лучше\s+|в\s+|на\s+)?([а-я-]{4,})", t)
+    if m and not m.group(1).startswith(("друг", "что")):
+        out["destination"] = m.group(1)
     return out
 
 
