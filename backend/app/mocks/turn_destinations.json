@@ -381,7 +381,7 @@
     "tool": "search_destinations",
     "summary": "направления на ноябре",
     "status": "ok",
-    "duration_ms": 342
+    "duration_ms": 426
    }
   ],
   "llm_mode": "gigachat"

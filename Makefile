@@ -1,4 +1,4 @@
-.PHONY: up down logs dev mock climate examples contracts
+.PHONY: up down logs dev mock climate examples contracts eval
 
 up:            ## всё одной командой, как у жюри
 	docker compose up --build
@@ -23,3 +23,6 @@ examples:      ## записать примеры ходов агента (ну�
 
 contracts:     ## проверить примеры по api/*.yaml
 	python scripts/check_contracts.py
+
+eval:          ## метрики агента на 25 запросах (нужен make dev и ключ GigaChat в окружении)
+	python ml/eval/run_eval.py --mode both
