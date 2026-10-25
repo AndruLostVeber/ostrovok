@@ -1,0 +1,46 @@
+"""HTTP-обёртка агента. Контракт — api/agent.yaml."""
+
+import logging
+
+from fastapi import FastAPI
+
+from agent import checks, llm
+from agent.graph import GRAPH
+from agent.schemas import (AgentTurnRequest, AgentTurnResponse, LlmStatus, TripState, ValidateRequest,
+                           ValidateResponse)
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("agent")
+app = FastAPI(title="agent", version="0.1.0")
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/agent/turn", response_model=AgentTurnResponse)
+async def turn(req: AgentTurnRequest) -> AgentTurnResponse:
+    initial = {"state": req.state.model_dump(), "event": req.event.model_dump(), "messages": [], "trace": [],
+               "next": "", "replan": False}
+    try:
+        result = await GRAPH.ainvoke(initial)
+    except Exception as exc:  # ошибка инструмента не должна ронять ход
+        log.exception("ход упал")
+        return AgentTurnResponse(
+            messages=[{"text": "Не получилось выполнить поиск, попробуйте ещё раз.",
+                       "blocks": [{"type": "notice", "level": "error", "text": f"{type(exc).__name__}: {exc}"[:300]}]}],
+            state=req.state, trace=initial["trace"], llm_mode=llm.mode())
+    return AgentTurnResponse(messages=result["messages"], state=TripState.model_validate(result["state"]),
+                             trace=result["trace"], llm_mode=llm.mode())
+
+
+@app.post("/agent/validate", response_model=ValidateResponse)
+def validate(req: ValidateRequest) -> ValidateResponse:
+    result = checks.check_bundle(req.bundle.get("items", []), bool(req.brief.children_ages))
+    return ValidateResponse(ok=not any(c["status"] == "fail" for c in result), checks=result)
+
+
+@app.get("/agent/llm/status", response_model=LlmStatus)
+async def llm_status() -> LlmStatus:
+    return LlmStatus(**await llm.status())

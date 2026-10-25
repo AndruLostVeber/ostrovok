@@ -1,0 +1,77 @@
+{
+ "request": {
+  "session_id": "s_example",
+  "event": {
+   "kind": "start"
+  },
+  "state": {
+   "stage": "brief",
+   "brief": {
+    "adults": 2,
+    "children_ages": [],
+    "pets": false,
+    "trip_type": "any",
+    "assumptions": [],
+    "missing": [
+     "origin_city",
+     "month",
+     "nights"
+    ]
+   },
+   "destinations": [],
+   "bundles": [],
+   "selected_bundle_id": null,
+   "pending_questions": [],
+   "order_id": null
+  },
+  "history": []
+ },
+ "response": {
+  "messages": [
+   {
+    "text": "Привет! Опишите поездку своими словами: куда хочется, когда, с кем и сколько готовы потратить. Можно совсем размыто — «к тёплому морю в ноябре».",
+    "blocks": []
+   }
+  ],
+  "state": {
+   "stage": "brief",
+   "brief": {
+    "origin_city": null,
+    "month": null,
+    "date_from": null,
+    "nights": null,
+    "adults": 2,
+    "children_ages": [],
+    "pets": false,
+    "budget_rub": null,
+    "trip_type": "any",
+    "min_sea_c": null,
+    "min_air_c": null,
+    "max_travel_hours": null,
+    "visa_free_only": false,
+    "weights": {
+     "price": 0.35,
+     "cancellation": 0.1,
+     "meal": 0.1,
+     "location": 0.15,
+     "travel_time": 0.2,
+     "weather": 0.1
+    },
+    "destination_id": null,
+    "assumptions": [],
+    "missing": [
+     "origin_city",
+     "month",
+     "nights"
+    ]
+   },
+   "destinations": [],
+   "bundles": [],
+   "selected_bundle_id": null,
+   "pending_questions": [],
+   "order_id": null
+  },
+  "trace": [],
+  "llm_mode": "gigachat"
+ }
+}

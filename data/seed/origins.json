@@ -1,0 +1,7 @@
+[
+  {"id": "MOW", "name": "Москва", "tz": "Europe/Moscow", "lat": 55.7558, "lon": 37.6173},
+  {"id": "LED", "name": "Санкт-Петербург", "tz": "Europe/Moscow", "lat": 59.9386, "lon": 30.3141},
+  {"id": "SVX", "name": "Екатеринбург", "tz": "Asia/Yekaterinburg", "lat": 56.8389, "lon": 60.6057},
+  {"id": "KZN", "name": "Казань", "tz": "Europe/Moscow", "lat": 55.7887, "lon": 49.1221},
+  {"id": "OVB", "name": "Новосибирск", "tz": "Asia/Novosibirsk", "lat": 55.0084, "lon": 82.9357}
+]

@@ -1,0 +1,706 @@
+openapi: 3.1.0
+info:
+  title: О!дин запрос — API планировщика поездок
+  version: 0.1.0
+  description: |
+    Публичный API бэкенда, которым пользуется интерфейс. Единственный источник правды для фронта и бэка.
+    Схемы из `components` переиспользует контракт агента (`agent.yaml`).
+
+    Правило: меняем только по согласованию (см. CONTRIBUTING.md). Новое поле — необязательное,
+    удаление и переименование — только вместе с правкой фронта в одном PR.
+
+    Ход диалога: интерфейс шлёт сообщение (`/messages`) или действие (`/actions`), бэкенд отдаёт
+    `TurnResponse` — новые сообщения агента с блоками, новое состояние поездки и трассу шагов.
+servers:
+  - url: http://localhost:8080
+    description: через nginx (web)
+tags:
+  - name: system
+  - name: chat
+  - name: cart
+  - name: orders
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      summary: Проверка живости
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+              example: { status: ok }
+
+  /api/meta:
+    get:
+      tags: [system]
+      summary: Режим работы — для плашки в интерфейсе
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Meta" }
+              example:
+                agent_mode: live
+                llm_mode: gigachat
+                data_notice: "Отели, билеты и цены синтетические. Погода — реальные средние Open-Meteo за 2023–2025."
+
+  /api/sessions:
+    post:
+      tags: [chat]
+      summary: Начать новую поездку
+      responses:
+        "201":
+          description: Сессия создана, агент поздоровался
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TurnResponse" }
+              example:
+                session_id: s_7f3a
+                messages:
+                  - id: m_1
+                    role: agent
+                    text: "Привет! Опишите поездку своими словами — куда, когда, с кем и сколько готовы потратить."
+                    blocks: []
+                    created_at: "2026-10-25T10:00:00Z"
+                state:
+                  stage: brief
+                  brief: { adults: 2, children_ages: [], pets: false, trip_type: any, assumptions: [], missing: [origin_city, month] }
+                  destinations: []
+                  bundles: []
+                  pending_questions: []
+                trace: []
+
+  /api/sessions/{session_id}:
+    get:
+      tags: [chat]
+      summary: Состояние и история сессии (для перезагрузки страницы)
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionView" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/sessions/{session_id}/messages:
+    post:
+      tags: [chat]
+      summary: Сообщение пользователя свободным текстом
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserMessageRequest" }
+            example: { text: "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет" }
+      responses:
+        "200":
+          description: Ход агента
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TurnResponse" }
+              examples:
+                clarify:
+                  summary: Агенту не хватает города вылета и длительности — две карточки
+                  value:
+                    session_id: s_7f3a
+                    messages:
+                      - id: m_3
+                        role: agent
+                        text: "Понял: пляжный отдых в ноябре, вы вдвоём и ребёнок 5 лет, бюджет экономный. Два коротких вопроса — и подберу направления."
+                        created_at: "2026-10-25T10:00:07Z"
+                        blocks:
+                          - type: brief_summary
+                            chips:
+                              - { slot: trip_type, label: "Пляж: вода от 24°, воздух от 25°", assumed: false }
+                              - { slot: month, label: "Ноябрь", assumed: false }
+                              - { slot: travellers, label: "2 взрослых + ребёнок 5 лет", assumed: true }
+                              - { slot: budget_rub, label: "До 150 000 ₽", assumed: true }
+                          - type: question_card
+                            question_id: q_origin
+                            slot: origin_city
+                            title: "Откуда летим?"
+                            question: "Из какого города начинается поездка?"
+                            mode: single
+                            required: true
+                            allow_free_text: true
+                            options:
+                              - { id: MOW, label: "Москва" }
+                              - { id: LED, label: "Санкт-Петербург" }
+                              - { id: SVX, label: "Екатеринбург" }
+                              - { id: KZN, label: "Казань" }
+                          - type: question_card
+                            question_id: q_nights
+                            slot: nights
+                            title: "Сколько ночей?"
+                            question: "На сколько ночей едете?"
+                            mode: single
+                            required: true
+                            allow_free_text: true
+                            options:
+                              - { id: "4", label: "3–4 ночи" }
+                              - { id: "7", label: "Неделя" }
+                              - { id: "10", label: "10 ночей" }
+                              - { id: "14", label: "2 недели" }
+                    state:
+                      stage: brief
+                      brief:
+                        month: 11
+                        adults: 2
+                        children_ages: [5]
+                        pets: false
+                        budget_rub: 150000
+                        trip_type: beach
+                        min_sea_c: 24
+                        min_air_c: 25
+                        assumptions: [adults, budget_rub]
+                        missing: [origin_city, nights]
+                      destinations: []
+                      bundles: []
+                      pending_questions: [q_origin, q_nights]
+                    trace:
+                      - { node: parse, tool: llm, summary: "разобран запрос: пляж, ноябрь, ребёнок 5 лет", status: ok, duration_ms: 6400 }
+                      - { node: clarify, tool: null, summary: "не хватает: город вылета, длительность", status: ok, duration_ms: 1 }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/sessions/{session_id}/actions:
+    post:
+      tags: [chat]
+      summary: Действие из интерфейса (ответ на карточку, выбор, правка брифа)
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Action" }
+            examples:
+              answer:
+                summary: Ответ на карточку
+                value: { type: answer_question, question_id: q_origin, option_ids: [MOW] }
+              free_text:
+                summary: Свой вариант
+                value: { type: answer_question, question_id: q_origin, free_text: "Из Самары" }
+              select_destination:
+                value: { type: select_destination, destination_id: AYT }
+              select_bundle:
+                value: { type: select_bundle, bundle_id: b_AYT_balanced }
+              update_brief:
+                summary: Правка чипса брифа
+                value: { type: update_brief, patch: { min_sea_c: 22, budget_rub: 120000 } }
+      responses:
+        "200":
+          description: Ход агента
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TurnResponse" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+
+  /api/sessions/{session_id}/cart:
+    get:
+      tags: [cart]
+      summary: Корзина сессии
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+    post:
+      tags: [cart]
+      summary: Положить пакет в корзину (заменяет предыдущий)
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddToCartRequest" }
+            example: { bundle_id: b_AYT_balanced }
+      responses:
+        "200":
+          description: Корзина после добавления, с повторной проверкой состыковок
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/sessions/{session_id}/checkout:
+    post:
+      tags: [cart]
+      summary: Оформить заказ (оплата имитируется)
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CheckoutRequest" }
+            example: { contact_name: "Иван", payment_method: mock_card }
+      responses:
+        "201":
+          description: Заказ оформлен
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "409":
+          description: Корзина пуста или состыковки не прошли проверку
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/orders/{order_id}:
+    get:
+      tags: [orders]
+      summary: Заказ
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/orders/{order_id}/requests:
+    post:
+      tags: [orders]
+      summary: Запрос после покупки (доп. задача — ранний заезд, смена дат, трансфер)
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PostPurchaseRequestCreate" }
+            example: { kind: early_checkin, comment: "Прилетаем в 7 утра" }
+      responses:
+        "201":
+          description: Запрос создан
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PostPurchaseRequest" }
+
+components:
+  parameters:
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: { type: string }
+    OrderId:
+      name: order_id
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    NotFound:
+      description: Не найдено
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Invalid:
+      description: Неверный запрос
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, const: ok }
+
+    Meta:
+      type: object
+      required: [agent_mode, llm_mode, data_notice]
+      properties:
+        agent_mode: { type: string, enum: [live, mock], description: "mock — бэкенд отвечает заготовками без агента" }
+        llm_mode: { type: string, enum: [gigachat, openai, none] }
+        data_notice: { type: string }
+
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {}
+
+    UserMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 2000 }
+
+    Action:
+      description: Действие пользователя в интерфейсе. Поля зависят от `type`.
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [answer_question, skip_question, select_destination, select_bundle, update_brief, reset]
+        question_id: { type: string, description: "answer_question, skip_question" }
+        option_ids: { type: array, items: { type: string }, description: "answer_question" }
+        free_text: { type: string, description: "answer_question — свой вариант" }
+        destination_id: { type: string, description: "select_destination" }
+        bundle_id: { type: string, description: "select_bundle" }
+        patch: { $ref: "#/components/schemas/TripBriefPatch" }
+
+    TurnResponse:
+      type: object
+      required: [session_id, messages, state, trace]
+      properties:
+        session_id: { type: string }
+        messages:
+          type: array
+          description: Новые сообщения агента за этот ход
+          items: { $ref: "#/components/schemas/ChatMessage" }
+        state: { $ref: "#/components/schemas/TripState" }
+        trace:
+          type: array
+          items: { $ref: "#/components/schemas/TraceStep" }
+
+    SessionView:
+      type: object
+      required: [session_id, messages, state]
+      properties:
+        session_id: { type: string }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/ChatMessage" }
+        state: { $ref: "#/components/schemas/TripState" }
+
+    ChatMessage:
+      type: object
+      required: [id, role, text, blocks]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [user, agent] }
+        text: { type: string }
+        blocks:
+          type: array
+          items: { $ref: "#/components/schemas/Block" }
+        created_at: { type: string, format: date-time }
+
+    Block:
+      oneOf:
+        - $ref: "#/components/schemas/BriefSummaryBlock"
+        - $ref: "#/components/schemas/QuestionCardBlock"
+        - $ref: "#/components/schemas/DestinationCardsBlock"
+        - $ref: "#/components/schemas/BundleComparisonBlock"
+        - $ref: "#/components/schemas/PlanDiffBlock"
+        - $ref: "#/components/schemas/NoticeBlock"
+      discriminator:
+        propertyName: type
+        mapping:
+          brief_summary: "#/components/schemas/BriefSummaryBlock"
+          question_card: "#/components/schemas/QuestionCardBlock"
+          destination_cards: "#/components/schemas/DestinationCardsBlock"
+          bundle_comparison: "#/components/schemas/BundleComparisonBlock"
+          plan_diff: "#/components/schemas/PlanDiffBlock"
+          notice: "#/components/schemas/NoticeBlock"
+
+    BriefSummaryBlock:
+      type: object
+      description: Чипсы брифа. assumed=true — агент принял по умолчанию, пользователь может поправить.
+      required: [type, chips]
+      properties:
+        type: { type: string, const: brief_summary }
+        chips:
+          type: array
+          items:
+            type: object
+            required: [slot, label, assumed]
+            properties:
+              slot: { type: string }
+              label: { type: string }
+              assumed: { type: boolean }
+
+    QuestionCardBlock:
+      type: object
+      description: Карточка-вопрос с вариантами. Ответ — действие answer_question или skip_question.
+      required: [type, question_id, slot, title, question, mode, required, options, allow_free_text]
+      properties:
+        type: { type: string, const: question_card }
+        question_id: { type: string }
+        slot: { type: string, description: "Поле брифа, которое заполнит ответ" }
+        title: { type: string }
+        question: { type: string }
+        mode: { type: string, enum: [single, multi] }
+        required: { type: boolean, description: "false — можно пропустить, агент возьмёт значение по умолчанию" }
+        allow_free_text: { type: boolean }
+        options:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [id, label]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              hint: { type: string }
+
+    DestinationCardsBlock:
+      type: object
+      required: [type, items]
+      properties:
+        type: { type: string, const: destination_cards }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DestinationCard" }
+
+    DestinationCard:
+      type: object
+      required: [destination_id, city, country, why, climate, travel, price_from_rub, visa]
+      properties:
+        destination_id: { type: string }
+        city: { type: string }
+        country: { type: string }
+        why: { type: array, items: { type: string } }
+        warnings: { type: array, items: { type: string }, description: "например «вода прохладнее, чем просили»" }
+        climate: { $ref: "#/components/schemas/Climate" }
+        travel: { $ref: "#/components/schemas/TravelInfo" }
+        price_from_rub: { type: integer, description: "Ориентир за всю поездку на всех" }
+        visa: { $ref: "#/components/schemas/VisaInfo" }
+        fit_score: { type: number, minimum: 0, maximum: 1 }
+
+    Climate:
+      type: object
+      required: [month, air_max_c, rainy_days, source]
+      properties:
+        month: { type: integer, minimum: 1, maximum: 12 }
+        air_max_c: { type: number, description: "Средний дневной максимум воздуха" }
+        sea_c: { type: [number, "null"], description: "Средняя температура воды; null — не у моря" }
+        rainy_days: { type: number, description: "Дней с осадками > 1 мм в месяц" }
+        source: { type: string }
+
+    TravelInfo:
+      type: object
+      required: [mode, hours, stops]
+      properties:
+        mode: { type: string, enum: [flight, train] }
+        hours: { type: number }
+        stops: { type: integer }
+
+    VisaInfo:
+      type: object
+      required: [regime]
+      properties:
+        regime: { type: string, enum: [none, free, on_arrival, evisa, visa] }
+        max_days: { type: [integer, "null"] }
+        note: { type: string }
+
+    BundleComparisonBlock:
+      type: object
+      required: [type, items]
+      properties:
+        type: { type: string, const: bundle_comparison }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/BundleCard" }
+
+    BundleCard:
+      type: object
+      required: [bundle_id, label, title, total_rub, items, checks, explanation]
+      properties:
+        bundle_id: { type: string }
+        label: { type: string, enum: [cheapest, balanced, comfort] }
+        title: { type: string }
+        total_rub: { type: integer }
+        score: { type: number }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/BundleItem" }
+        checks:
+          type: array
+          items: { $ref: "#/components/schemas/ConnectionCheck" }
+        explanation:
+          type: object
+          required: [why, tradeoffs, risks]
+          properties:
+            why: { type: array, items: { type: string } }
+            tradeoffs: { type: array, items: { type: string } }
+            risks: { type: array, items: { type: string } }
+
+    BundleItem:
+      type: object
+      required: [kind, ref_id, title, price_rub]
+      properties:
+        kind: { type: string, enum: [outbound, transfer_in, hotel, transfer_out, return] }
+        ref_id: { type: string }
+        title: { type: string }
+        start_at: { type: string, format: date-time, description: "ISO 8601 со смещением TZ" }
+        end_at: { type: string, format: date-time }
+        price_rub: { type: integer }
+        details: { type: object, additionalProperties: true }
+
+    ConnectionCheck:
+      type: object
+      required: [code, status, message]
+      properties:
+        code: { type: string, description: "arrival_vs_checkin, checkout_vs_departure, transfer_buffer, ..." }
+        status: { type: string, enum: [ok, warn, fail] }
+        message: { type: string }
+
+    PlanDiffBlock:
+      type: object
+      description: Что изменилось после пересборки
+      required: [type, changes]
+      properties:
+        type: { type: string, const: plan_diff }
+        changes:
+          type: array
+          items:
+            type: object
+            required: [field, label, before, after]
+            properties:
+              field: { type: string }
+              label: { type: string }
+              before: { type: string }
+              after: { type: string }
+
+    NoticeBlock:
+      type: object
+      description: Служебное уведомление (ошибка инструмента, режим без LLM, пустой поиск)
+      required: [type, level, text]
+      properties:
+        type: { type: string, const: notice }
+        level: { type: string, enum: [info, warn, error] }
+        text: { type: string }
+
+    TripBrief:
+      type: object
+      required: [adults, children_ages, pets, trip_type, assumptions, missing]
+      properties:
+        origin_city: { type: [string, "null"], description: "IATA города вылета, например MOW" }
+        month: { type: [integer, "null"], minimum: 1, maximum: 12 }
+        date_from: { type: [string, "null"], format: date }
+        nights: { type: [integer, "null"], minimum: 1, maximum: 30 }
+        adults: { type: integer, minimum: 1 }
+        children_ages: { type: array, items: { type: integer, minimum: 0, maximum: 17 } }
+        pets: { type: boolean }
+        budget_rub: { type: [integer, "null"], description: "На всю поездку на всех" }
+        trip_type: { type: string, enum: [beach, city, mountains, any] }
+        min_sea_c: { type: [number, "null"] }
+        min_air_c: { type: [number, "null"] }
+        max_travel_hours: { type: [number, "null"] }
+        visa_free_only: { type: boolean }
+        weights:
+          type: object
+          description: Важность критериев 0..1
+          properties:
+            price: { type: number }
+            cancellation: { type: number }
+            meal: { type: number }
+            location: { type: number }
+            travel_time: { type: number }
+            weather: { type: number }
+        destination_id: { type: [string, "null"] }
+        assumptions: { type: array, items: { type: string }, description: "Слоты, заполненные по умолчанию" }
+        missing: { type: array, items: { type: string }, description: "Обязательные слоты без значения" }
+
+    TripBriefPatch:
+      type: object
+      description: Частичная правка брифа — любые поля TripBrief, кроме assumptions и missing
+      additionalProperties: true
+
+    TripState:
+      type: object
+      required: [stage, brief, destinations, bundles, pending_questions]
+      properties:
+        stage: { type: string, enum: [brief, destinations, options, cart, ordered] }
+        brief: { $ref: "#/components/schemas/TripBrief" }
+        destinations:
+          type: array
+          items: { $ref: "#/components/schemas/DestinationCard" }
+        bundles:
+          type: array
+          items: { $ref: "#/components/schemas/BundleCard" }
+        selected_bundle_id: { type: [string, "null"] }
+        pending_questions: { type: array, items: { type: string }, description: "question_id без ответа" }
+        order_id: { type: [string, "null"] }
+
+    TraceStep:
+      type: object
+      required: [node, summary, status, duration_ms]
+      properties:
+        node: { type: string, description: "Узел графа: parse, clarify, destinations, options, explain, ..." }
+        tool: { type: [string, "null"], description: "MCP-инструмент или llm" }
+        summary: { type: string }
+        status: { type: string, enum: [ok, error, skipped] }
+        duration_ms: { type: integer }
+
+    AddToCartRequest:
+      type: object
+      required: [bundle_id]
+      properties:
+        bundle_id: { type: string }
+
+    Cart:
+      type: object
+      required: [session_id, total_rub, checks, ready]
+      properties:
+        session_id: { type: string }
+        bundle: { oneOf: [{ $ref: "#/components/schemas/BundleCard" }, { type: "null" }] }
+        total_rub: { type: integer }
+        checks:
+          type: array
+          items: { $ref: "#/components/schemas/ConnectionCheck" }
+        ready: { type: boolean, description: "true — можно оформлять (нет fail в checks)" }
+
+    CheckoutRequest:
+      type: object
+      required: [contact_name, payment_method]
+      properties:
+        contact_name: { type: string, minLength: 1, maxLength: 100 }
+        payment_method: { type: string, enum: [mock_card] }
+
+    Order:
+      type: object
+      required: [order_id, session_id, status, total_rub, bundle, created_at, requests]
+      properties:
+        order_id: { type: string }
+        session_id: { type: string }
+        status: { type: string, enum: [paid_mock, change_requested, cancelled] }
+        total_rub: { type: integer }
+        bundle: { $ref: "#/components/schemas/BundleCard" }
+        created_at: { type: string, format: date-time }
+        requests:
+          type: array
+          items: { $ref: "#/components/schemas/PostPurchaseRequest" }
+
+    PostPurchaseRequestCreate:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [early_checkin, change_dates, add_transfer] }
+        comment: { type: string, maxLength: 500 }
+
+    PostPurchaseRequest:
+      type: object
+      required: [id, kind, status]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [early_checkin, change_dates, add_transfer] }
+        status: { type: string, enum: [pending, confirmed, rejected] }
+        comment: { type: string }
+        agent_note: { type: string }

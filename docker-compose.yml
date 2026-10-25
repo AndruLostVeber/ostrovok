@@ -1,0 +1,63 @@
+name: odin-zapros
+
+x-python-health: &python-health
+  interval: 5s
+  timeout: 3s
+  retries: 12
+  start_period: 10s
+
+services:
+  web:
+    build: ./frontend
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      AGENT_URL: http://agent:8001
+      AGENT_MODE: ${AGENT_MODE:-live}
+    depends_on:
+      agent:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      <<: *python-health
+    restart: unless-stopped
+
+  agent:
+    build: ./ml
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MCP_URL: http://travel-mcp:8002/mcp
+      GIGACHAT_CA_BUNDLE: /app/certs/russian_trusted_root_ca.pem
+    depends_on:
+      travel-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      <<: *python-health
+    restart: unless-stopped
+
+  travel-mcp:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
+      <<: *python-health
+    restart: unless-stopped

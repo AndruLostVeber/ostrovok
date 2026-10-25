@@ -1,0 +1,17 @@
+{
+  "_note": "Справочно для паспорта РФ, синтетическая сводка для прототипа. Перед реальной поездкой проверять на сайте консульства.",
+  "RU": {"regime": "none", "max_days": null, "note": "Внутренняя поездка"},
+  "TR": {"regime": "free", "max_days": 60, "note": "Без визы до 60 дней"},
+  "EG": {"regime": "on_arrival", "max_days": 30, "note": "Виза по прилёту"},
+  "AE": {"regime": "free", "max_days": 90, "note": "Без визы до 90 дней"},
+  "TH": {"regime": "free", "max_days": 30, "note": "Без визы, срок проверить перед поездкой"},
+  "VN": {"regime": "free", "max_days": 45, "note": "Без визы до 45 дней"},
+  "MV": {"regime": "free", "max_days": 30, "note": "Штамп по прилёту"},
+  "IN": {"regime": "evisa", "max_days": 30, "note": "Электронная виза заранее"},
+  "LK": {"regime": "evisa", "max_days": 30, "note": "Электронное разрешение ETA заранее"},
+  "TZ": {"regime": "on_arrival", "max_days": 90, "note": "Виза по прилёту или электронная"},
+  "ES": {"regime": "visa", "max_days": null, "note": "Шенгенская виза, оформление заранее"},
+  "CY": {"regime": "visa", "max_days": null, "note": "Нужна виза или провиза, оформление заранее"},
+  "AM": {"regime": "free", "max_days": 180, "note": "Без визы, можно по внутреннему паспорту"},
+  "GE": {"regime": "free", "max_days": 365, "note": "Без визы"}
+}
