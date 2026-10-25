@@ -20,7 +20,7 @@
      5
     ],
     "pets": false,
-    "budget_rub": 150000,
+    "budget_rub": 170000,
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
@@ -36,7 +36,7 @@
     },
     "destination_id": null,
     "assumptions": [
-     "adults",
+     "budget_rub",
      "date_from"
     ],
     "missing": []
@@ -52,9 +52,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 27.2,
@@ -84,9 +82,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 29.6,
@@ -201,12 +197,12 @@
        {
         "slot": "travellers",
         "label": "2 взр. + дети: 5 лет",
-        "assumed": true
+        "assumed": false
        },
        {
         "slot": "budget_rub",
-        "label": "До 150 000 ₽",
-        "assumed": false
+        "label": "До 170 000 ₽",
+        "assumed": true
        }
       ]
      },
@@ -218,7 +214,7 @@
         "label": "cheapest",
         "title": "Самый выгодный",
         "total_rub": 127684,
-        "score": 0.467,
+        "score": 0.247,
         "items": [
          {
           "kind": "outbound",
@@ -329,21 +325,21 @@
         "bundle_id": "b_HRG_2026-11-14_balanced",
         "label": "balanced",
         "title": "Оптимальный",
-        "total_rub": 145423,
+        "total_rub": 161408,
         "score": 0.597,
         "items": [
          {
           "kind": "outbound",
-          "ref_id": "fl_MOW_HRG_20261114_0",
+          "ref_id": "fl_MOW_HRG_20261114_1",
           "title": "Рейс туда",
-          "start_at": "2026-11-14T02:45:00+03:00",
-          "end_at": "2026-11-14T06:45:00+02:00",
-          "price_rub": 49037,
+          "start_at": "2026-11-14T11:15:00+03:00",
+          "end_at": "2026-11-14T15:00:00+02:00",
+          "price_rub": 65022,
           "details": {
            "mode": "flight",
            "stops": 0,
-           "baggage": false,
-           "duration_min": 300,
+           "baggage": true,
+           "duration_min": 285,
            "via": null,
            "layover_min": 0
           }
@@ -352,8 +348,8 @@
           "kind": "transfer_in",
           "ref_id": "tr_HRG_taxi",
           "title": "Трансфер (taxi)",
-          "start_at": "2026-11-14T06:45:00+02:00",
-          "end_at": "2026-11-14T06:45:00+02:00",
+          "start_at": "2026-11-14T15:00:00+02:00",
+          "end_at": "2026-11-14T15:00:00+02:00",
           "price_rub": 2100,
           "details": {
            "duration_min": 20
@@ -411,8 +407,8 @@
         "checks": [
          {
           "code": "arrival_vs_checkin",
-          "status": "warn",
-          "message": "В отеле в 07:05, заселение с 15:00 — ждать ~8 ч"
+          "status": "ok",
+          "message": "В отеле в 15:20, заселение с 15:00"
          },
          {
           "code": "checkout_vs_departure",
@@ -424,24 +420,22 @@
          "why": [
           "Лучший баланс цены и удобства по вашим приоритетам",
           "Отель для семей с детьми",
+          "Прямой дневной рейс",
           "Бесплатная отмена"
          ],
          "tradeoffs": [
-          "Тариф без багажа",
           "Далеко от пляжа",
           "Простой отель"
          ],
-         "risks": [
-          "В отеле в 07:05, заселение с 15:00 — ждать ~8 ч"
-         ]
+         "risks": []
         }
        },
        {
         "bundle_id": "b_HRG_2026-11-14_comfort",
         "label": "comfort",
         "title": "Комфортный",
-        "total_rub": 215645,
-        "score": 0.234,
+        "total_rub": 209794,
+        "score": 0.358,
         "items": [
          {
           "kind": "outbound",
@@ -472,22 +466,22 @@
          },
          {
           "kind": "hotel",
-          "ref_id": "r_h_HRG_02_AI_flex",
-          "title": "Palm Garden Inn 4★",
-          "start_at": "2026-11-14T15:00:00+02:00",
+          "ref_id": "r_h_HRG_01_AI_flex",
+          "title": "Marina View Resort 4★",
+          "start_at": "2026-11-14T14:00:00+02:00",
           "end_at": "2026-11-21T12:00:00+02:00",
-          "price_rub": 89520,
+          "price_rub": 83669,
           "details": {
-           "hotel_id": "h_HRG_02",
+           "hotel_id": "h_HRG_01",
            "stars": 4,
-           "rating": 8.5,
+           "rating": 7.2,
            "meal": "AI",
            "room": "Номер с доп. кроватью",
            "cancellation": "free",
            "free_cancel_until": "2026-11-11T23:59:00+02:00",
-           "to_beach_m": 150,
-           "kids_friendly": false,
-           "checkin_time": "15:00",
+           "to_beach_m": 700,
+           "kids_friendly": true,
+           "checkin_time": "14:00",
            "checkout_time": "12:00"
           }
          },
@@ -523,7 +517,7 @@
          {
           "code": "arrival_vs_checkin",
           "status": "ok",
-          "message": "В отеле в 15:20, заселение с 15:00"
+          "message": "В отеле в 15:20, заселение с 14:00"
          },
          {
           "code": "checkout_vs_departure",
@@ -535,16 +529,15 @@
          "why": [
           "Лучший отель и питание из найденных",
           "Всё включено — не думать о еде",
-          "Пляж в 150 м от отеля",
-          "Высокий рейтинг гостей — 8.5",
+          "Отель для семей с детьми",
           "Прямой дневной рейс",
           "Бесплатная отмена"
          ],
          "tradeoffs": [
-          "Отель не ориентирован на детей"
+          "Далеко от пляжа"
          ],
          "risks": [
-          "Выше бюджета на 65 645 ₽"
+          "Выше бюджета на 39 794 ₽"
          ]
         }
        }
@@ -565,7 +558,7 @@
      5
     ],
     "pets": false,
-    "budget_rub": 150000,
+    "budget_rub": 170000,
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
@@ -581,7 +574,7 @@
     },
     "destination_id": "HRG",
     "assumptions": [
-     "adults",
+     "budget_rub",
      "date_from"
     ],
     "missing": []
@@ -597,9 +590,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 27.2,
@@ -629,9 +620,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 29.6,
@@ -688,7 +677,7 @@
      "label": "cheapest",
      "title": "Самый выгодный",
      "total_rub": 127684,
-     "score": 0.467,
+     "score": 0.247,
      "items": [
       {
        "kind": "outbound",
@@ -799,21 +788,21 @@
      "bundle_id": "b_HRG_2026-11-14_balanced",
      "label": "balanced",
      "title": "Оптимальный",
-     "total_rub": 145423,
+     "total_rub": 161408,
      "score": 0.597,
      "items": [
       {
        "kind": "outbound",
-       "ref_id": "fl_MOW_HRG_20261114_0",
+       "ref_id": "fl_MOW_HRG_20261114_1",
        "title": "Рейс туда",
-       "start_at": "2026-11-14T02:45:00+03:00",
-       "end_at": "2026-11-14T06:45:00+02:00",
-       "price_rub": 49037,
+       "start_at": "2026-11-14T11:15:00+03:00",
+       "end_at": "2026-11-14T15:00:00+02:00",
+       "price_rub": 65022,
        "details": {
         "mode": "flight",
         "stops": 0,
-        "baggage": false,
-        "duration_min": 300,
+        "baggage": true,
+        "duration_min": 285,
         "via": null,
         "layover_min": 0
        }
@@ -822,8 +811,8 @@
        "kind": "transfer_in",
        "ref_id": "tr_HRG_taxi",
        "title": "Трансфер (taxi)",
-       "start_at": "2026-11-14T06:45:00+02:00",
-       "end_at": "2026-11-14T06:45:00+02:00",
+       "start_at": "2026-11-14T15:00:00+02:00",
+       "end_at": "2026-11-14T15:00:00+02:00",
        "price_rub": 2100,
        "details": {
         "duration_min": 20
@@ -881,8 +870,8 @@
      "checks": [
       {
        "code": "arrival_vs_checkin",
-       "status": "warn",
-       "message": "В отеле в 07:05, заселение с 15:00 — ждать ~8 ч"
+       "status": "ok",
+       "message": "В отеле в 15:20, заселение с 15:00"
       },
       {
        "code": "checkout_vs_departure",
@@ -894,24 +883,22 @@
       "why": [
        "Лучший баланс цены и удобства по вашим приоритетам",
        "Отель для семей с детьми",
+       "Прямой дневной рейс",
        "Бесплатная отмена"
       ],
       "tradeoffs": [
-       "Тариф без багажа",
        "Далеко от пляжа",
        "Простой отель"
       ],
-      "risks": [
-       "В отеле в 07:05, заселение с 15:00 — ждать ~8 ч"
-      ]
+      "risks": []
      }
     },
     {
      "bundle_id": "b_HRG_2026-11-14_comfort",
      "label": "comfort",
      "title": "Комфортный",
-     "total_rub": 215645,
-     "score": 0.234,
+     "total_rub": 209794,
+     "score": 0.358,
      "items": [
       {
        "kind": "outbound",
@@ -942,22 +929,22 @@
       },
       {
        "kind": "hotel",
-       "ref_id": "r_h_HRG_02_AI_flex",
-       "title": "Palm Garden Inn 4★",
-       "start_at": "2026-11-14T15:00:00+02:00",
+       "ref_id": "r_h_HRG_01_AI_flex",
+       "title": "Marina View Resort 4★",
+       "start_at": "2026-11-14T14:00:00+02:00",
        "end_at": "2026-11-21T12:00:00+02:00",
-       "price_rub": 89520,
+       "price_rub": 83669,
        "details": {
-        "hotel_id": "h_HRG_02",
+        "hotel_id": "h_HRG_01",
         "stars": 4,
-        "rating": 8.5,
+        "rating": 7.2,
         "meal": "AI",
         "room": "Номер с доп. кроватью",
         "cancellation": "free",
         "free_cancel_until": "2026-11-11T23:59:00+02:00",
-        "to_beach_m": 150,
-        "kids_friendly": false,
-        "checkin_time": "15:00",
+        "to_beach_m": 700,
+        "kids_friendly": true,
+        "checkin_time": "14:00",
         "checkout_time": "12:00"
        }
       },
@@ -993,7 +980,7 @@
       {
        "code": "arrival_vs_checkin",
        "status": "ok",
-       "message": "В отеле в 15:20, заселение с 15:00"
+       "message": "В отеле в 15:20, заселение с 14:00"
       },
       {
        "code": "checkout_vs_departure",
@@ -1005,16 +992,15 @@
       "why": [
        "Лучший отель и питание из найденных",
        "Всё включено — не думать о еде",
-       "Пляж в 150 м от отеля",
-       "Высокий рейтинг гостей — 8.5",
+       "Отель для семей с детьми",
        "Прямой дневной рейс",
        "Бесплатная отмена"
       ],
       "tradeoffs": [
-       "Отель не ориентирован на детей"
+       "Далеко от пляжа"
       ],
       "risks": [
-       "Выше бюджета на 65 645 ₽"
+       "Выше бюджета на 39 794 ₽"
       ]
      }
     }
@@ -1036,7 +1022,7 @@
     "tool": "search_transport",
     "summary": "рейсы и поезда",
     "status": "ok",
-    "duration_ms": 16
+    "duration_ms": 14
    },
    {
     "node": "options",
@@ -1050,14 +1036,14 @@
     "tool": "search_transfers",
     "summary": "трансферы",
     "status": "ok",
-    "duration_ms": 8
+    "duration_ms": 7
    },
    {
     "node": "options",
     "tool": null,
     "summary": "собрано 216 состыкованных пакетов, выбрано 3",
     "status": "ok",
-    "duration_ms": 8
+    "duration_ms": 5
    }
   ],
   "llm_mode": "gigachat"
