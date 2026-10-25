@@ -1,0 +1,40 @@
+from agent import checks, rules
+
+
+def item(kind, start, end, **details):
+    return {"kind": kind, "start_at": start, "end_at": end, "details": details}
+
+
+def bundle(arrive: str):
+    return [
+        item("outbound", "2026-11-14T19:00:00+03:00", arrive),
+        item("transfer_in", arrive, arrive, duration_min=30),
+        item("hotel", "2026-11-14T14:00:00+07:00", "2026-11-21T12:00:00+07:00", checkin_time="14:00", checkout_time="12:00"),
+        item("transfer_out", "2026-11-21T18:00:00+07:00", "2026-11-21T18:00:00+07:00", duration_min=30),
+        item("return", "2026-11-21T18:00:00+07:00", "2026-11-21T23:00:00+03:00"),
+    ]
+
+
+def test_arrival_next_day_is_a_fail():
+    result = checks.check_bundle(bundle("2026-11-15T09:00:00+07:00"))
+    arrival = next(c for c in result if c["code"] == "arrival_vs_checkin")
+    assert arrival["status"] == "fail" and "первая ночь пропадёт" in arrival["message"]
+
+
+def arrival_status(arrive: str) -> str:
+    return next(c for c in checks.check_bundle(bundle(arrive)) if c["code"] == "arrival_vs_checkin")["status"]
+
+
+def test_evening_arrival_is_ok():
+    assert arrival_status("2026-11-14T22:00:00+07:00") == "ok"
+
+
+def test_arrival_after_midnight_is_a_warning():
+    assert arrival_status("2026-11-14T23:50:00+07:00") == "warn"  # с трансфером — уже 00:20
+    assert arrival_status("2026-11-15T03:00:00+07:00") == "warn"
+
+
+def test_rules_age_list_and_budget_down():
+    assert rules.parse_text("двое детей 3 и 9 лет")["children_ages"] == [3, 9]
+    assert rules.parse_text("дети 2, 5 и 11 лет")["children_ages"] == [2, 5, 11]
+    assert rules.parse_shift("бюджет поменьше") == {"budget_k": 0.8}

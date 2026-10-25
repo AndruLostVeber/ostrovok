@@ -25,7 +25,15 @@ def check_bundle(items: list[dict], has_children: bool = False) -> list[dict]:
     arrive = _at(out["end_at"]) + timedelta(minutes=(t_in or {}).get("details", {}).get("duration_min", 0))
     checkin = _with_time(_at(hotel["start_at"]), hotel["details"]["checkin_time"])
     wait = (checkin - arrive).total_seconds() / 3600
-    if arrive.date() < checkin.date():
+    late_days = (arrive.date() - checkin.date()).days
+    if late_days > 1 or (late_days == 1 and arrive.hour >= 6):
+        # долгий рейс или поезд прибывает на следующий день — первая оплаченная ночь в отеле пропадает
+        checks.append({"code": "arrival_vs_checkin", "status": "fail",
+                       "message": f"Приезд {arrive:%d.%m} — на день позже заезда, первая ночь пропадёт"})
+    elif late_days == 1:
+        checks.append({"code": "arrival_vs_checkin", "status": "warn",
+                       "message": f"В отеле ночью, в {arrive:%H:%M} — предупредите отель о позднем заезде"})
+    elif arrive.date() < checkin.date():
         checks.append({"code": "arrival_vs_checkin", "status": "warn",
                        "message": "Прилёт накануне заселения — нужна ещё одна ночь"})
     elif wait > 3:
