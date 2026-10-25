@@ -400,6 +400,10 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Block" }
         created_at: { type: string, format: date-time }
+        trace:
+          type: array
+          description: Шаги агента за ход — у последнего сообщения хода (чтобы показать их после перезагрузки)
+          items: { $ref: "#/components/schemas/TraceStep" }
 
     Block:
       oneOf:

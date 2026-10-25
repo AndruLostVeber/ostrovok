@@ -29,6 +29,8 @@ services:
     environment:
       AGENT_URL: http://agent:8001
       AGENT_MODE: ${AGENT_MODE:-live}
+    volumes:
+      - backend-data:/data
     depends_on:
       agent:
         condition: service_healthy
@@ -61,3 +63,6 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
       <<: *python-health
     restart: unless-stopped
+
+volumes:
+  backend-data:
