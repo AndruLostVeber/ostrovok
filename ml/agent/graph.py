@@ -11,6 +11,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from agent import checks, hints, rules
+from agent.answer import answer
 from agent.explain import explain
 from agent.tools import Tools
 from agent.understand import understand
@@ -42,6 +43,7 @@ class GraphState(TypedDict):
     history: list[dict[str, Any]]
     notes: list[str]  # служебные замечания пользователю — main.py добавит их плашками
     want: str | None  # «покажи лучше Дубай» — узел направлений попробует выбрать это место
+    question: str | None  # «а там шумно?» — узел ответов ответит по фактам с экрана
     exclude_names: list[str]  # «только не Египет» — узел направлений переведёт в id
 
 
@@ -122,9 +124,20 @@ async def apply_event(gs: GraphState) -> GraphState:
         _merge(brief, patch)
         _merge(brief, res.assumed, assumed=True)
         hints.apply(brief, patch)
+        if res.pick:
+            st["auto_pick"] = res.pick  # доведём до корзины, как только будут пакеты — даже после уточнений
         changed = bool(patch or res.assumed or redirect or gs.get("want"))
         gs["replan"] = changed and bool(brief.get("destination_id")) and "destination_id" not in patch
-        if not changed and st["stage"] != "brief":
+        if res.pick and not changed and st.get("bundles") and st["stage"] in ("options", "cart"):
+            st["selected_bundle_id"] = next(b["bundle_id"] for b in st["bundles"] if b["label"] == res.pick)
+            st["auto_pick"] = None
+            gs["next"] = "picked"
+            return gs
+        if res.question and not changed and not res.pick:
+            gs["question"] = text
+            gs["next"] = "answer"
+            return gs
+        if not changed and not res.pick and st["stage"] != "brief":
             gs["next"] = "unclear"
             return gs
 
@@ -323,6 +336,12 @@ async def destinations(gs: GraphState) -> GraphState:
     _step(gs, "destinations", f"подходит {len(found['items'])}, исключено {len(excluded)}"
                               f"{', снят принятый лимит дороги' if notes and 'дорогу до' in notes[0] else ''}, "
                               f"пожелания: {', '.join(brief.get('interests') or []) or 'нет'}", started)
+    if st.get("auto_pick") and items:
+        # «сразу бронируй самое дешёвое» — берём лучшее направление и идём к пакетам без остановки
+        brief["destination_id"] = items[0]["destination_id"]
+        st["destinations"] = [_destination_card(d, items, brief) for d in items]
+        gs["next"] = "options"
+        return gs
     month_in = rules.MONTH_NAMES[brief["month"]]
     shown_before = bool(st.get("destinations"))  # «другие варианты» — только если уже что-то показывали
     cards = [_destination_card(d, items, brief) for d in items]
@@ -358,7 +377,7 @@ def _destination_card(d: dict, items: list[dict], brief: dict) -> dict:
         warnings.append("Бывает шумно — много баров и клубов")
     return {"destination_id": d["destination_id"], "city": d["city"], "country": d["country"],
             "why": _destination_reasons(d, items, brief), "warnings": warnings, "climate": c,
-            "travel": d["travel"], "price_from_rub": d["est_total_rub"], "visa": d["visa"]}
+            "travel": d["travel"], "price_from_rub": d["est_total_rub"], "visa": d["visa"], "tags": d["tags"]}
 
 
 def _destination_reasons(d: dict, items: list[dict], brief: dict) -> list[str]:
@@ -644,8 +663,18 @@ async def options(gs: GraphState) -> GraphState:
             else f"{city}: собрал три варианта, дорога, трансфер и отель уже состыкованы.")
     if ex.summary:
         text += f" {ex.summary}"
+    if pick := st.get("auto_pick"):
+        chosen = next(b for b in bundles if b["label"] == pick)
+        st["selected_bundle_id"], st["stage"], st["auto_pick"] = chosen["bundle_id"], "cart", None
+        text += f" Как вы просили, {_in_cart(chosen)}"
     gs["messages"].append({"text": text, "blocks": blocks})
     return gs
+
+
+def _in_cart(bundle: dict) -> str:
+    price = f"{bundle['total_rub']:,}".replace(",", " ")
+    return (f"положил «{bundle['title']}» за {price} ₽ в корзину. Оплачиваю только после вашего подтверждения — "
+            "проверьте и нажмите «Оплатить».")
 
 
 async def picked(gs: GraphState) -> GraphState:
@@ -655,8 +684,14 @@ async def picked(gs: GraphState) -> GraphState:
         gs["messages"].append({"text": "Не нашёл этот вариант — выберите из предложенных.", "blocks": []})
         return gs
     st["stage"] = "cart"
-    gs["messages"].append({"text": f"Отличный выбор: «{bundle['title']}» за {bundle['total_rub']:,} ₽. "
-                                   "Положил в корзину — проверьте и оформляйте.".replace(",", " "), "blocks": []})
+    gs["messages"].append({"text": _in_cart(bundle)[0].upper() + _in_cart(bundle)[1:], "blocks": []})
+    return gs
+
+
+async def answer_question(gs: GraphState) -> GraphState:
+    text, trace = await answer(gs["question"] or "", gs["state"])
+    gs["trace"].append(trace)
+    gs["messages"].append({"text": text, "blocks": []})
     return gs
 
 
@@ -667,7 +702,7 @@ def _route(gs: GraphState) -> str:
 def build_graph():
     g = StateGraph(GraphState)
     nodes = {"greet": greet, "clarify": clarify, "destinations": destinations, "options": options,
-             "picked": picked, "unclear": unclear}
+             "picked": picked, "unclear": unclear, "answer": answer_question}
     g.add_node("apply_event", apply_event)
     for name, fn in nodes.items():
         g.add_node(name, fn)

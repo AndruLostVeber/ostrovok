@@ -34,6 +34,16 @@ def test_arrival_after_midnight_is_a_warning():
     assert arrival_status("2026-11-15T03:00:00+07:00") == "warn"
 
 
+def test_rules_pick_and_question():
+    assert rules.parse_pick("сразу бронируй самое дешёвое") == "cheapest"
+    assert rules.parse_pick("давай оптимальный") == "balanced"
+    assert rules.parse_pick("берём самый комфортный") == "comfort"
+    assert rules.parse_pick("хотим, чтобы было комфортно с детьми") is None
+    assert rules.parse_pick("недорого, к морю") is None
+    assert rules.is_question("а там шумно?") and rules.is_question("нужна ли виза")
+    assert not rules.is_question("к морю в ноябре")
+
+
 def test_rules_age_list_and_budget_down():
     assert rules.parse_text("двое детей 3 и 9 лет")["children_ages"] == [3, 9]
     assert rules.parse_text("дети 2, 5 и 11 лет")["children_ages"] == [2, 5, 11]

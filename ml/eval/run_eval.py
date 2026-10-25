@@ -134,13 +134,35 @@ class Session:
 async def run_case(case: dict) -> dict:
     s = Session()
     r = {"id": case["id"], "completed": False, "clarifications": 0, "fail_reason": None, "connection_errors": [],
-         "filter_violations": [], "replan": None, "redirect": None, "top_destination_ok": None}
+         "filter_violations": [], "replan": None, "redirect": None, "top_destination_ok": None, "answer": None,
+         "skip": None}
     try:
         await s.send({"kind": "start"})
         resp = await s.send({"kind": "message", "text": case["query"]})
         r["parse_ok"], r["parse_total"], r["parse_misses"] = parse_score(s.state["brief"], case["expect"])
         replanned = False
+        message_turns = 1
         while s.turns < MAX_TURNS:
+            if s.state["stage"] == "cart":  # агент сам довёл до корзины («сразу бронируй…»)
+                r["completed"] = True
+                if "expect_pick" in case:
+                    r["skip"] = check_skip(s.state, case, message_turns)
+                break
+            stage = "options" if blocks_of(resp, "bundle_comparison") else (
+                "destinations" if blocks_of(resp, "destination_cards") else None)
+            if case.get("ask") and r["answer"] is None and stage == case["ask_at"]:
+                before = json.dumps(s.state, sort_keys=True, ensure_ascii=False)
+                shown = resp
+                resp = await s.send({"kind": "message", "text": case["ask"]})
+                message_turns += 1
+                r["answer"] = check_answer(resp, before, s.state, case)
+                resp = shown  # вопрос ничего не меняет — продолжаем с тем же экраном
+                continue
+            if case.get("pick_text") and stage == "options" and r["skip"] is None:
+                resp = await s.send({"kind": "message", "text": case["pick_text"]})
+                message_turns += 1
+                r["skip"] = {"ok": False, "problems": ["не дошёл до корзины"]}
+                continue
             cards = blocks_of(resp, "question_card")
             if cards:
                 r["clarifications"] += len(cards)
@@ -208,6 +230,26 @@ async def run_case(case: dict) -> dict:
     return r
 
 
+def check_answer(resp: dict, state_before: str, state_after: dict, case: dict) -> dict:
+    text = " ".join(m["text"] for m in resp["messages"]).lower()
+    problems = []
+    if not any(k in text for k in case["expect_answer_any"]):
+        problems.append(f"в ответе нет {case['expect_answer_any']}: «{text[:80]}»")
+    if json.dumps(state_after, sort_keys=True, ensure_ascii=False) != state_before:
+        problems.append("вопрос изменил поездку")
+    return {"ok": not problems, "problems": problems, "text": text[:200]}
+
+
+def check_skip(state: dict, case: dict, message_turns: int) -> dict:
+    label = next((b["label"] for b in state["bundles"] if b["bundle_id"] == state.get("selected_bundle_id")), None)
+    problems = []
+    if label != case["expect_pick"]:
+        problems.append(f"в корзине {label}, ждали {case['expect_pick']}")
+    if case.get("expect_turns_to_cart") and message_turns > case["expect_turns_to_cart"]:
+        problems.append(f"сообщений до корзины {message_turns}, ждали {case['expect_turns_to_cart']}")
+    return {"ok": not problems, "problems": problems}
+
+
 def check_redirect(state: dict, resp: dict, expect: dict) -> dict:
     """«Давай другую страну» / «покажи лучше Дубай» на экране пакетов."""
     problems = []
@@ -249,6 +291,8 @@ def summarize(results: list[dict]) -> dict:
     redirects = [r["redirect"] for r in results if r.get("redirect") is not None]
     tops = [r["top_destination_ok"] for r in results if r.get("top_destination_ok") is not None]
     ratios = [r["price_est_ratio"] for r in results if "price_est_ratio" in r]
+    answers = [r["answer"] for r in results if r.get("answer") is not None]
+    skips = [r["skip"] for r in results if r.get("skip") is not None]
     budgets = [r["balanced_in_budget"] for r in results if r.get("balanced_in_budget") is not None]
     warns = [r["balanced_warnings"] for r in results if "balanced_warnings" in r]
     return {
@@ -270,6 +314,8 @@ def summarize(results: list[dict]) -> dict:
         "price_est_median_err_pct": round(100 * statistics.median(abs(x - 1) for x in ratios), 1) if ratios else None,
         "price_est_max_err_pct": round(100 * max(abs(x - 1) for x in ratios), 1) if ratios else None,
         "price_est_below_real": f"{sum(x >= 0.999 for x in ratios)}/{len(ratios)}",
+        "answers_ok": f"{sum(x['ok'] for x in answers)}/{len(answers)}",
+        "skips_ok": f"{sum(x['ok'] for x in skips)}/{len(skips)}",
         "llm_calls_avg": round(statistics.mean(r["llm_calls"] for r in results), 2),
         "llm_fallbacks": sum(r["fallbacks"] for r in results),
         "agent_time_avg_s": round(statistics.mean(r["agent_time"] for r in results), 2),
@@ -307,6 +353,8 @@ ROWS = [("Доведено до корзины", lambda s: f"{s['completed']}/{s
         ("Ориентир «от» на карточке vs реальный минимум: медиана / макс. расхождение",
          lambda s: f"{s.get('price_est_median_err_pct', '—')} % / {s.get('price_est_max_err_pct', '—')} %"),
         ("«От» не выше реального минимума", lambda s: s.get("price_est_below_real", "—")),
+        ("Ответы на вопросы по ходу (по фактам, без изменений поездки)", lambda s: s.get("answers_ok", "—")),
+        ("Пропуск шагов («сразу бронируй самое дешёвое»)", lambda s: s.get("skips_ok", "—")),
         ("Вызовов LLM на сценарий / откатов на правила", lambda s: f"{s['llm_calls_avg']} / {s['llm_fallbacks']}"),
         ("Время агента на сценарий (среднее)", lambda s: f"{s['agent_time_avg_s']} с")]
 
@@ -328,6 +376,8 @@ def write_report(runs: dict[str, tuple[list[dict], dict]]) -> Path:
             issues = r["parse_misses"] if "parse_misses" in r else []
             issues = issues + r["connection_errors"] + r["filter_violations"] + ((r["replan"] or {}).get("problems") or [])
             issues += (r.get("redirect") or {}).get("problems") or []
+            issues += (r.get("answer") or {}).get("problems") or []
+            issues += (r.get("skip") or {}).get("problems") or []
             if r.get("top_destination_ok") is False:
                 issues.append(f"первым предложил: {r.get('top_destination')}")
             if r["fail_reason"]:

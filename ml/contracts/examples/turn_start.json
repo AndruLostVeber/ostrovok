@@ -71,7 +71,8 @@
    "bundles": [],
    "selected_bundle_id": null,
    "pending_questions": [],
-   "order_id": null
+   "order_id": null,
+   "auto_pick": null
   },
   "trace": [],
   "llm_mode": "gigachat"

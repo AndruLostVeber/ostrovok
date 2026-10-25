@@ -12,7 +12,7 @@ export interface Visa { regime: "none" | "free" | "on_arrival" | "evisa" | "visa
 export interface DestinationCard {
   destination_id: string; city: string; country: string; why: string[]; warnings?: string[];
   climate: Climate; travel: { mode: string; hours: number; stops: number }; price_from_rub: number;
-  visa: Visa; fit_score?: number;
+  visa: Visa; fit_score?: number; tags?: string[];
 }
 export interface Rejected { destination_id: string; city: string; reason: string }
 
@@ -60,6 +60,7 @@ export interface TripBrief {
 export interface TripState {
   stage: Stage; brief: TripBrief; destinations: DestinationCard[]; bundles: BundleCard[];
   selected_bundle_id?: string | null; pending_questions: string[]; order_id?: string | null;
+  auto_pick?: BundleLabel | null;
 }
 
 export interface TurnResponse { session_id: string; messages: ChatMessage[]; state: TripState; trace: TraceStep[] }

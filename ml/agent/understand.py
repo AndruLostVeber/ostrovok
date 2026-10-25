@@ -45,6 +45,8 @@ PROMPT = """Ты — модуль разбора запросов ассисте
 - destination — город или страна, если человек выбирает конкретное место («давай Хургаду», «покажи лучше Дубай»).
 - change_destination — "country", если просит другую страну («давай другую страну»); "place", если просто другое место («не нравится, что ещё есть?»).
 - exclude — список городов или стран, которые человек не хочет («только не Египет», «кроме Турции»).
+- pick — если человек просит сразу выбрать или забронировать вариант: "cheapest" («бронируй самое дешёвое»), "balanced" («давай оптимальный»), "comfort" («берём самый комфортный»). «Самое дешёвое» здесь — выбор варианта, а не бюджет.
+- question — true, если человек спрашивает о предложенных вариантах и ничего не меняет («а там шумно?», «питание включено?», «виза нужна?»).
 - interests — пожелания списком, только из этих: romantic (медовый месяц, романтика), nightlife (тусовки, клубы), diving (снорклинг, нырять), quiet (тихо, спокойно), shopping, food (вкусная еда), culture (экскурсии, музеи), nature (природа), all_inclusive («всё включено»), direct_flight (без пересадок), beachfront (первая линия), flexible (планы могут поменяться), seniors (с пожилыми родителями, с бабушкой).
 
 Пример. Сообщение: «Хотим с женой и сыном 8 лет к морю в мае на неделю, тысяч за 200, без визы»
@@ -54,7 +56,10 @@ PROMPT = """Ты — модуль разбора запросов ассисте
 Ответ: {{"date_from": "2026-11-17", "pets": true}}
 
 Пример. Сообщение: «медовый месяц, хотим понырять, только не Египет»
-Ответ: {{"interests": ["romantic", "diving"], "exclude": ["Египет"]}}"""
+Ответ: {{"interests": ["romantic", "diving"], "exclude": ["Египет"]}}
+
+Пример. Сообщение: «а там шумно?»
+Ответ: {{"question": true}}"""
 
 
 class Understood(BaseModel):
@@ -78,6 +83,8 @@ class Understood(BaseModel):
     change_destination: Literal["country", "place"] | None = None
     exclude: list[str] | None = None
     interests: list[str] | None = None
+    pick: Literal["cheapest", "balanced", "comfort"] | None = None
+    question: bool | None = None
 
     @field_validator("interests")
     @classmethod
@@ -108,6 +115,8 @@ class Result:
     destination: str | None = None
     change_destination: str | None = None             # "country" | "place"
     exclude: list[str] = field(default_factory=list)
+    pick: str | None = None                           # «сразу бронируй самое дешёвое» → cheapest
+    question: bool = False                            # вопрос о вариантах, а не новые условия
     trace: dict = field(default_factory=dict)
 
 
@@ -136,6 +145,11 @@ def _from_rules(text: str, brief: dict) -> Understood:
     data.update(rules.parse_redirect(text))
     if found := hints.from_text(text):
         data["interests"] = found
+    if pick := rules.parse_pick(text):
+        data["pick"] = pick
+        if pick == "cheapest":
+            data.pop("budget_level", None)  # «самое дешёвое» — выбор варианта, а не бюджет
+    data["question"] = rules.is_question(text)
     return Understood.model_validate(data)
 
 
@@ -162,6 +176,10 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
             # месяц, названный словом, правила находят надёжно; модель иногда его теряет («в Казань ... в ноябре»)
             if u.month is None and u.date_from is None and (month := rules.parse_text(text).get("month")):
                 u.month = month
+            u.pick = u.pick or rules.parse_pick(text)
+            u.question = bool(u.question) or rules.is_question(text)
+            if u.pick == "cheapest" and u.budget_rub is None:
+                u.budget_level = None  # «бронируй самое дешёвое» — не «недорого»
         except Exception as exc:  # сеть, лимит, мусор в ответе — не роняем ход
             error = f"{type(exc).__name__}: {exc}"[:200]
             log.warning("LLM-разбор не удался, беру правила: %s", error)
@@ -171,7 +189,7 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
 
     data = u.model_dump(exclude_none=True)
     res = Result(destination=data.pop("destination", None), change_destination=data.pop("change_destination", None),
-                 exclude=data.pop("exclude", []))
+                 exclude=data.pop("exclude", []), pick=data.pop("pick", None), question=bool(data.pop("question", False)))
     if "interests" in data:  # пожелания копятся: «и чтобы тихо» не стирает «дайвинг»
         data["interests"] = hints.clean([*(brief.get("interests") or []), *data["interests"]])
     if other := data.pop("origin_other", None):
@@ -189,7 +207,8 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
 
     extra = ([f"другое направление ({res.change_destination})"] if res.change_destination else []) + \
         ([f"исключить {', '.join(res.exclude)}"] if res.exclude else []) + \
-        ([f"выбрать {res.destination}"] if res.destination else [])
+        ([f"выбрать {res.destination}"] if res.destination else []) + \
+        ([f"сразу взять {res.pick}"] if res.pick else []) + (["вопрос"] if res.question else [])
     found = ", ".join([*data, *res.assumed, *extra]) or "ничего нового"
     summary = f"{'LLM' if source == 'llm' else 'правила'}: {found}" + (f" (LLM недоступен: {error})" if error else "")
     res.trace = {"node": "parse", "tool": "llm" if source == "llm" else None, "summary": summary,
