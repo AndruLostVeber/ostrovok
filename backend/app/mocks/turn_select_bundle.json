@@ -20,7 +20,7 @@
      5
     ],
     "pets": false,
-    "budget_rub": 150000,
+    "budget_rub": 170000,
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
@@ -36,7 +36,7 @@
     },
     "destination_id": "HRG",
     "assumptions": [
-     "adults"
+     "budget_rub"
     ],
     "missing": []
    },
@@ -51,9 +51,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 27.2,
@@ -83,9 +81,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 29.6,
@@ -142,7 +138,7 @@
      "label": "cheapest",
      "title": "Самый выгодный",
      "total_rub": 128522,
-     "score": 0.419,
+     "score": -0.051,
      "items": [
       {
        "kind": "outbound",
@@ -361,17 +357,15 @@
        "Далеко от пляжа",
        "Простой отель"
       ],
-      "risks": [
-       "Выше бюджета на 4 625 ₽"
-      ]
+      "risks": []
      }
     },
     {
      "bundle_id": "b_HRG_2026-11-16_comfort",
      "label": "comfort",
      "title": "Комфортный",
-     "total_rub": 222241,
-     "score": 0.241,
+     "total_rub": 208307,
+     "score": 0.426,
      "items": [
       {
        "kind": "outbound",
@@ -402,22 +396,22 @@
       },
       {
        "kind": "hotel",
-       "ref_id": "r_h_HRG_02_AI_flex",
-       "title": "Palm Garden Inn 4★",
-       "start_at": "2026-11-16T15:00:00+02:00",
+       "ref_id": "r_h_HRG_04_HB_flex",
+       "title": "Grand Horizon Hotel 4★",
+       "start_at": "2026-11-16T14:00:00+02:00",
        "end_at": "2026-11-23T12:00:00+02:00",
-       "price_rub": 100084,
+       "price_rub": 86150,
        "details": {
-        "hotel_id": "h_HRG_02",
+        "hotel_id": "h_HRG_04",
         "stars": 4,
-        "rating": 8.5,
-        "meal": "AI",
+        "rating": 8.4,
+        "meal": "HB",
         "room": "Номер с доп. кроватью",
         "cancellation": "free",
         "free_cancel_until": "2026-11-13T23:59:00+02:00",
-        "to_beach_m": 150,
-        "kids_friendly": false,
-        "checkin_time": "15:00",
+        "to_beach_m": 50,
+        "kids_friendly": true,
+        "checkin_time": "14:00",
         "checkout_time": "12:00"
        }
       },
@@ -453,7 +447,7 @@
       {
        "code": "arrival_vs_checkin",
        "status": "ok",
-       "message": "В отеле в 16:15, заселение с 15:00"
+       "message": "В отеле в 16:15, заселение с 14:00"
       },
       {
        "code": "checkout_vs_departure",
@@ -464,17 +458,15 @@
      "explanation": {
       "why": [
        "Лучший отель и питание из найденных",
-       "Всё включено — не думать о еде",
-       "Пляж в 150 м от отеля",
-       "Высокий рейтинг гостей — 8.5",
+       "Завтрак и ужин — не думать о еде",
+       "Пляж в 50 м от отеля",
+       "Отель для семей с детьми",
        "Прямой дневной рейс",
        "Бесплатная отмена"
       ],
-      "tradeoffs": [
-       "Отель не ориентирован на детей"
-      ],
+      "tradeoffs": [],
       "risks": [
-       "Выше бюджета на 72 241 ₽"
+       "Выше бюджета на 38 307 ₽"
       ]
      }
     }
@@ -537,7 +529,7 @@
      5
     ],
     "pets": false,
-    "budget_rub": 150000,
+    "budget_rub": 170000,
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
@@ -553,7 +545,7 @@
     },
     "destination_id": "HRG",
     "assumptions": [
-     "adults"
+     "budget_rub"
     ],
     "missing": []
    },
@@ -568,9 +560,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 27.2,
@@ -600,9 +590,7 @@
       "Много семейных отелей",
       "Распространено «всё включено»"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 29.6,
@@ -659,7 +647,7 @@
      "label": "cheapest",
      "title": "Самый выгодный",
      "total_rub": 128522,
-     "score": 0.419,
+     "score": -0.051,
      "items": [
       {
        "kind": "outbound",
@@ -878,17 +866,15 @@
        "Далеко от пляжа",
        "Простой отель"
       ],
-      "risks": [
-       "Выше бюджета на 4 625 ₽"
-      ]
+      "risks": []
      }
     },
     {
      "bundle_id": "b_HRG_2026-11-16_comfort",
      "label": "comfort",
      "title": "Комфортный",
-     "total_rub": 222241,
-     "score": 0.241,
+     "total_rub": 208307,
+     "score": 0.426,
      "items": [
       {
        "kind": "outbound",
@@ -919,22 +905,22 @@
       },
       {
        "kind": "hotel",
-       "ref_id": "r_h_HRG_02_AI_flex",
-       "title": "Palm Garden Inn 4★",
-       "start_at": "2026-11-16T15:00:00+02:00",
+       "ref_id": "r_h_HRG_04_HB_flex",
+       "title": "Grand Horizon Hotel 4★",
+       "start_at": "2026-11-16T14:00:00+02:00",
        "end_at": "2026-11-23T12:00:00+02:00",
-       "price_rub": 100084,
+       "price_rub": 86150,
        "details": {
-        "hotel_id": "h_HRG_02",
+        "hotel_id": "h_HRG_04",
         "stars": 4,
-        "rating": 8.5,
-        "meal": "AI",
+        "rating": 8.4,
+        "meal": "HB",
         "room": "Номер с доп. кроватью",
         "cancellation": "free",
         "free_cancel_until": "2026-11-13T23:59:00+02:00",
-        "to_beach_m": 150,
-        "kids_friendly": false,
-        "checkin_time": "15:00",
+        "to_beach_m": 50,
+        "kids_friendly": true,
+        "checkin_time": "14:00",
         "checkout_time": "12:00"
        }
       },
@@ -970,7 +956,7 @@
       {
        "code": "arrival_vs_checkin",
        "status": "ok",
-       "message": "В отеле в 16:15, заселение с 15:00"
+       "message": "В отеле в 16:15, заселение с 14:00"
       },
       {
        "code": "checkout_vs_departure",
@@ -981,17 +967,15 @@
      "explanation": {
       "why": [
        "Лучший отель и питание из найденных",
-       "Всё включено — не думать о еде",
-       "Пляж в 150 м от отеля",
-       "Высокий рейтинг гостей — 8.5",
+       "Завтрак и ужин — не думать о еде",
+       "Пляж в 50 м от отеля",
+       "Отель для семей с детьми",
        "Прямой дневной рейс",
        "Бесплатная отмена"
       ],
-      "tradeoffs": [
-       "Отель не ориентирован на детей"
-      ],
+      "tradeoffs": [],
       "risks": [
-       "Выше бюджета на 72 241 ₽"
+       "Выше бюджета на 38 307 ₽"
       ]
      }
     }

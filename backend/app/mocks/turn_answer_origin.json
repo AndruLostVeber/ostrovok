@@ -23,7 +23,7 @@
      5
     ],
     "pets": false,
-    "budget_rub": 150000,
+    "budget_rub": 170000,
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
@@ -39,7 +39,7 @@
     },
     "destination_id": null,
     "assumptions": [
-     "adults",
+     "budget_rub",
      "date_from"
     ],
     "missing": [
@@ -102,12 +102,12 @@
        {
         "slot": "travellers",
         "label": "2 взр. + дети: 5 лет",
-        "assumed": true
+        "assumed": false
        },
        {
         "slot": "budget_rub",
-        "label": "До 150 000 ₽",
-        "assumed": false
+        "label": "До 170 000 ₽",
+        "assumed": true
        }
       ]
      },
@@ -154,7 +154,7 @@
      5
     ],
     "pets": false,
-    "budget_rub": 150000,
+    "budget_rub": 170000,
     "trip_type": "beach",
     "min_sea_c": 24.0,
     "min_air_c": 25.0,
@@ -170,7 +170,7 @@
     },
     "destination_id": null,
     "assumptions": [
-     "adults",
+     "budget_rub",
      "date_from"
     ],
     "missing": [

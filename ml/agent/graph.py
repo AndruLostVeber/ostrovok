@@ -347,6 +347,23 @@ def _assemble(brief: dict, transport: dict, hotels: list[dict], transfers: list[
     return combos
 
 
+# Штрафы за неудобства. С детьми ночной прилёт и долгое ожидание заселения — почти всегда плохой выбор.
+CHECK_PENALTY = {"night_arrival": (0.08, 0.3), "arrival_vs_checkin": (0.08, 0.2), "checkout_vs_departure": (0.08, 0.12)}
+NOT_FOR_KIDS_PENALTY = 0.25
+OVER_BUDGET_K = 0.6  # 20 % сверх бюджета — минус 0.12, вдвое дороже — минус 0.6
+
+
+def _penalty(combo: dict, brief: dict) -> float:
+    kids = bool(brief.get("children_ages"))
+    penalty = sum(CHECK_PENALTY.get(c["code"], (0.05, 0.05))[kids] for c in combo["checks"] if c["status"] == "warn")
+    if kids and not combo["hotel"]["kids_friendly"]:
+        penalty += NOT_FOR_KIDS_PENALTY
+    budget = brief.get("budget_rub")
+    if budget and combo["total_rub"] > budget:
+        penalty += OVER_BUDGET_K * (combo["total_rub"] - budget) / budget
+    return penalty
+
+
 def _score(combo: dict, lo: int, hi: int, brief: dict) -> float:
     w = brief.get("weights") or {}
     price = 1 - (combo["total_rub"] - lo) / max(1, hi - lo)
@@ -356,12 +373,43 @@ def _score(combo: dict, lo: int, hi: int, brief: dict) -> float:
     cancel = 1.0 if combo["rate"]["cancellation"] == "free" else 0.0
     beach_m = combo["hotel"]["to_beach_m"]
     location = (1 - min(beach_m, 1500) / 1500) if beach_m is not None else combo["hotel"]["rating"] / 10
-    warns = sum(c["status"] == "warn" for c in combo["checks"])
     score = (w.get("price", .35) * price + w.get("travel_time", .2) * travel + w.get("meal", .1) * meal
-             + w.get("cancellation", .1) * cancel + w.get("location", .15) * location - 0.05 * warns)
-    if brief.get("budget_rub") and combo["total_rub"] > brief["budget_rub"] * 1.15:
-        score -= 0.3
-    return round(score, 3)
+             + w.get("cancellation", .1) * cancel + w.get("location", .15) * location)
+    return round(score - _penalty(combo, brief), 3)
+
+
+def _comfort(combo: dict, brief: dict) -> float:
+    hotel, rate = combo["hotel"], combo["rate"]
+    return (hotel["stars"] + hotel["rating"] / 2 + MEAL_SCORE[rate["meal"]] * 2 + (rate["cancellation"] == "free")
+            + combo["out"]["baggage"] - 4 * _penalty(dict(combo, total_rub=0), brief))  # бюджет тут не штрафуем
+
+
+def _prefer(pool: list[dict], *filters) -> list[dict]:
+    """Сужает выбор фильтрами по очереди, пока что-то остаётся: «лучше в бюджете, но если нет — что есть»."""
+    for f in filters:
+        narrowed = [c for c in pool if f(c)]
+        if narrowed:
+            pool = narrowed
+    return pool
+
+
+def pick_bundles(combos: list[dict], brief: dict) -> dict[str, dict]:
+    lo, hi = min(c["total_rub"] for c in combos), max(c["total_rub"] for c in combos)
+    for c in combos:
+        c["score"] = _score(c, lo, hi, brief)
+        c["comfort"] = _comfort(c, brief)
+    kids, budget = bool(brief.get("children_ages")), brief.get("budget_rub")
+    for_kids = (lambda c: c["hotel"]["kids_friendly"]) if kids else (lambda c: True)
+    no_night = (lambda c: not any(ch["code"] == "night_arrival" for ch in c["checks"])) if kids else (lambda c: True)
+
+    cheapest = min(combos, key=lambda c: c["total_rub"])
+    no_warn = lambda c: all(ch["status"] == "ok" for ch in c["checks"])  # noqa: E731
+    comfort_pool = _prefer(combos, for_kids, no_night, no_warn, lambda c: not budget or c["total_rub"] <= budget * 1.3)
+    comfort = max(comfort_pool, key=lambda c: (c["comfort"], -c["total_rub"]))
+    rest = [c for c in combos if c is not cheapest and c is not comfort] or combos
+    balanced_pool = _prefer(rest, for_kids, no_night, lambda c: not budget or c["total_rub"] <= budget)
+    balanced = max(balanced_pool, key=lambda c: c["score"])
+    return {"cheapest": cheapest, "balanced": balanced, "comfort": comfort}
 
 
 def _explain(label: str, combo: dict, brief: dict) -> dict:
@@ -422,16 +470,7 @@ async def options(gs: GraphState) -> GraphState:
                                        "Попробуйте сдвинуть даты или выбрать другое направление.", "blocks": []})
         return gs
 
-    lo, hi = min(c["total_rub"] for c in combos), max(c["total_rub"] for c in combos)
-    for c in combos:
-        c["score"] = _score(c, lo, hi, brief)
-        c["comfort"] = (c["hotel"]["stars"] + c["hotel"]["rating"] / 2 + MEAL_SCORE[c["rate"]["meal"]] * 2
-                        + (c["rate"]["cancellation"] == "free") + c["out"]["baggage"]
-                        - sum(ch["status"] == "warn" for ch in c["checks"]))
-    picks = {"cheapest": min(combos, key=lambda c: c["total_rub"]),
-             "comfort": max(combos, key=lambda c: (c["comfort"], -c["total_rub"]))}
-    rest = [c for c in combos if c not in picks.values()] or combos
-    picks["balanced"] = max(rest, key=lambda c: c["score"])
+    picks = pick_bundles(combos, brief)
 
     bundles = []
     for label in ("cheapest", "balanced", "comfort"):
