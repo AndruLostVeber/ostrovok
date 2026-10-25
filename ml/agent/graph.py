@@ -15,6 +15,9 @@ from agent import checks, rules
 from agent.tools import Tools
 
 SLOT_BY_QUESTION = {"q_origin": "origin_city", "q_month": "month", "q_nights": "nights"}
+# смена этих полей меняет набор подходящих направлений — выбранное направление сбрасываем
+DESTINATION_KEYS = {"month", "origin_city", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours",
+                    "visa_free_only"}
 DEFAULTS = {"origin_city": "MOW", "nights": 7}
 MEAL_SCORE = {"AI": 1.0, "HB": 0.7, "BB": 0.4, "RO": 0.0}
 MEAL_NAMES = {"AI": "всё включено", "HB": "завтрак и ужин", "BB": "завтраки", "RO": "без питания"}
@@ -45,7 +48,7 @@ def _merge(brief: dict, patch: dict, assumed: bool = False) -> None:
     if brief.get("trip_type") == "beach":
         brief["min_sea_c"] = brief.get("min_sea_c") or 24.0
         brief["min_air_c"] = brief.get("min_air_c") or 25.0
-    if "month" in patch and patch["month"]:
+    if patch.get("month") and "date_from" not in patch:
         brief["date_from"] = rules.default_date_from(patch["month"])
         brief["assumptions"] = sorted(set(brief["assumptions"]) | {"date_from"})
     if "children_ages" in patch and "adults" not in patch and "adults" not in brief["assumptions"]:
@@ -81,7 +84,7 @@ async def apply_event(gs: GraphState) -> GraphState:
                 for card in st["destinations"]:
                     if card["city"].lower()[:4] in text.lower():
                         patch = {"destination_id": card["destination_id"]}
-            if {"month", "origin_city", "trip_type"} & patch.keys():
+            if DESTINATION_KEYS & patch.keys():
                 brief["destination_id"] = None
             _merge(brief, patch)
             _step(gs, "parse", f"правила: {', '.join(patch) or 'ничего не найдено'}", started)
@@ -109,7 +112,10 @@ async def apply_event(gs: GraphState) -> GraphState:
             gs["next"] = "picked"
             return gs
         elif kind == "update_brief":
-            _merge(brief, action.get("patch") or {})
+            patch = action.get("patch") or {}
+            if DESTINATION_KEYS & patch.keys():
+                brief["destination_id"] = None
+            _merge(brief, patch)
             gs["replan"] = bool(brief.get("destination_id"))
         elif kind == "reset":
             gs["state"] = {"stage": "brief", "brief": {"adults": 2, "children_ages": [], "pets": False,
@@ -210,39 +216,69 @@ async def destinations(gs: GraphState) -> GraphState:
             nights=brief["nights"], adults=brief["adults"], children=len(brief["children_ages"]), limit=3)
 
     month_in = rules.MONTH_NAMES[brief["month"]]
+    items = found["items"]
     cards = []
-    for d in found["items"]:
-        c, tr = d["climate"], d["travel"]
-        why = [f"Обычно в {month_in}: воздух {c['air_max_c']:.0f}°"
-               + (f", вода {c['sea_c']:.0f}°" if c["sea_c"] is not None else ""),
-               f"Дорога ~{tr['hours']:.0f} ч" + (", прямой рейс" if tr["stops"] == 0 else f", пересадок: {tr['stops']}"),
-               f"Ориентир ~{d['est_total_rub']:,} ₽ на всех за {brief['nights']} ночей".replace(",", " ")]
+    for d in items:
+        c = d["climate"]
         warnings = []
         if c["rainy_days"] > 12:
             warnings.append(f"Сезон дождей: ~{c['rainy_days']:.0f} дождливых дней в месяц")
         if brief.get("budget_rub") and d["est_total_rub"] > brief["budget_rub"] * 1.15:
-            warnings.append("Дороже бюджета")
+            warnings.append("Ориентир дороже бюджета")
+        if d["visa"]["regime"] in ("evisa", "visa"):
+            warnings.append(d["visa"]["note"])
         cards.append({"destination_id": d["destination_id"], "city": d["city"], "country": d["country"],
-                      "why": why, "warnings": warnings, "climate": c, "travel": tr,
-                      "price_from_rub": d["est_total_rub"], "visa": d["visa"]})
+                      "why": _destination_reasons(d, items, brief), "warnings": warnings, "climate": c,
+                      "travel": d["travel"], "price_from_rub": d["est_total_rub"], "visa": d["visa"]})
 
     st["destinations"], st["stage"] = cards, "destinations"
+    rejected = [{"destination_id": r["destination_id"], "city": r["city"], "reason": r["reason"]}
+                for r in found["rejected"]]
     blocks = [_brief_chips(brief)]
     if cards:
         text = f"Вот куда стоит поехать в {month_in}. Выберите направление — соберу варианты с дорогой и отелем."
-        blocks.append({"type": "destination_cards", "items": cards})
+        blocks.append({"type": "destination_cards", "items": cards, "rejected": rejected})
     else:
         text = "Под все условия ничего не нашлось. Можно ослабить фильтры — например, порог температуры воды."
-    if found["rejected"]:
-        reasons = "; ".join(f"{r['city']} — {r['reason']}" for r in found["rejected"][:3])
-        blocks.append({"type": "notice", "level": "info", "text": f"Отсеял: {reasons}"})
+        if rejected:
+            reasons = "; ".join(f"{r['city']} — {r['reason']}" for r in rejected[:4])
+            blocks.append({"type": "notice", "level": "info", "text": f"Ближе всего подошли: {reasons}"})
     gs["messages"].append({"text": text, "blocks": blocks})
     return gs
+
+
+def _destination_reasons(d: dict, items: list[dict], brief: dict) -> list[str]:
+    """Чем направление выделяется среди найденных. Цифры климата и дороги интерфейс показывает сам."""
+    c, tr, tags = d["climate"], d["travel"], d["tags"]
+    reasons = []
+    seas = [i["climate"]["sea_c"] for i in items if i["climate"]["sea_c"] is not None]
+    if c["sea_c"] is not None and len(items) > 1 and c["sea_c"] == max(seas):
+        reasons.append("Самое тёплое море из подходящих")
+    if len(items) > 1 and tr["hours"] == min(i["travel"]["hours"] for i in items):
+        reasons.append("Ближе всех" + (" — без пересадок" if tr["stops"] == 0 else ""))
+    if len(items) > 1 and d["est_total_rub"] == min(i["est_total_rub"] for i in items):
+        reasons.append("Дешевле остальных вариантов")
+    if c["rainy_days"] <= 3:
+        reasons.append("Почти без дождей в этом месяце")
+    if brief.get("children_ages") and "family" in tags:
+        reasons.append("Много семейных отелей")
+    if "all_inclusive" in tags:
+        reasons.append("Распространено «всё включено»")
+    if "diving" in tags:
+        reasons.append("Хороший снорклинг и дайвинг")
+    if d["visa"]["regime"] in ("none", "free"):
+        reasons.append("Виза не нужна")
+    return reasons[:4] or ["Подходит по климату и дороге"]
 
 
 def _item(kind: str, ref_id: str, title: str, start: str, end: str, price: int, details: dict) -> dict:
     return {"kind": kind, "ref_id": ref_id, "title": title, "start_at": start, "end_at": end,
             "price_rub": price, "details": details}
+
+
+def _segment_details(seg: dict) -> dict:
+    return {"mode": seg["kind"], "stops": seg["stops"], "baggage": seg["baggage"],
+            "duration_min": seg["duration_min"], "via": seg.get("via"), "layover_min": seg.get("layover_min", 0)}
 
 
 def _assemble(brief: dict, transport: dict, hotels: list[dict], transfers: list[dict]) -> list[dict]:
@@ -261,21 +297,21 @@ def _assemble(brief: dict, transport: dict, hotels: list[dict], transfers: list[
             h_end = datetime.combine(check_out, dtime.fromisoformat(hotel["checkout_time"]), tz).isoformat()
             items = [
                 _item("outbound", out["id"], f"{'Рейс' if out['kind'] == 'flight' else 'Поезд'} туда",
-                      out["depart_at"], out["arrive_at"], out["price_rub"],
-                      {"stops": out["stops"], "baggage": out["baggage"], "duration_min": out["duration_min"]}),
+                      out["depart_at"], out["arrive_at"], out["price_rub"], _segment_details(out)),
                 _item("transfer_in", transfer["transfer_id"], f"Трансфер ({transfer['kind']})", out["arrive_at"],
                       out["arrive_at"], transfer["price_rub"], {"duration_min": transfer["duration_min"]}),
                 _item("hotel", rate["rate_id"], f"{hotel['name']} {hotel['stars']}★", h_start, h_end,
                       rate["total_rub"], {"hotel_id": hotel["hotel_id"], "stars": hotel["stars"],
-                                          "rating": hotel["rating"], "meal": rate["meal"],
-                                          "cancellation": rate["cancellation"], "to_beach_m": hotel["to_beach_m"],
+                                          "rating": hotel["rating"], "meal": rate["meal"], "room": rate["room"],
+                                          "cancellation": rate["cancellation"],
+                                          "free_cancel_until": rate.get("free_cancel_until"),
+                                          "to_beach_m": hotel["to_beach_m"], "kids_friendly": hotel["kids_friendly"],
                                           "checkin_time": hotel["checkin_time"],
                                           "checkout_time": hotel["checkout_time"]}),
                 _item("transfer_out", transfer["transfer_id"], f"Трансфер ({transfer['kind']})", back["depart_at"],
                       back["depart_at"], transfer["price_rub"], {"duration_min": transfer["duration_min"]}),
                 _item("return", back["id"], f"{'Рейс' if back['kind'] == 'flight' else 'Поезд'} обратно",
-                      back["depart_at"], back["arrive_at"], back["price_rub"],
-                      {"stops": back["stops"], "baggage": back["baggage"], "duration_min": back["duration_min"]}),
+                      back["depart_at"], back["arrive_at"], back["price_rub"], _segment_details(back)),
             ]
             result = checks.check_bundle(items, has_kids)
             if any(c["status"] == "fail" for c in result):
@@ -304,15 +340,21 @@ def _score(combo: dict, lo: int, hi: int, brief: dict) -> float:
 
 def _explain(label: str, combo: dict, brief: dict) -> dict:
     hotel, rate, out = combo["hotel"], combo["rate"], combo["out"]
-    why = [f"{hotel['name']} {hotel['stars']}★, рейтинг {hotel['rating']}",
-           f"Питание: {MEAL_NAMES[rate['meal']]}"]
-    if hotel["to_beach_m"] is not None:
-        why.append(f"До пляжа {hotel['to_beach_m']} м")
-    if out["stops"] == 0:
-        why.append(f"{'Прямой рейс' if out['kind'] == 'flight' else 'Поезд без пересадок'}, "
-                   f"{out['duration_min'] // 60} ч {out['duration_min'] % 60} мин")
-    if label == "cheapest":
-        why.insert(0, "Минимальная цена среди состыкованных вариантов")
+    why = [{"cheapest": "Минимальная цена среди вариантов, где всё стыкуется",
+            "balanced": "Лучший баланс цены и удобства по вашим приоритетам",
+            "comfort": "Лучший отель и питание из найденных"}[label]]
+    if rate["meal"] in ("AI", "HB"):
+        why.append(f"{MEAL_NAMES[rate['meal']].capitalize()} — не думать о еде")
+    if hotel["to_beach_m"] is not None and hotel["to_beach_m"] <= 300:
+        why.append(f"Пляж в {hotel['to_beach_m']} м от отеля")
+    if hotel["rating"] >= 8.5:
+        why.append(f"Высокий рейтинг гостей — {hotel['rating']}")
+    if brief.get("children_ages") and hotel["kids_friendly"]:
+        why.append("Отель для семей с детьми")
+    if out["stops"] == 0 and 7 <= datetime.fromisoformat(out["depart_at"]).hour <= 20:
+        why.append("Прямой дневной рейс")
+    if rate["cancellation"] == "free":
+        why.append("Бесплатная отмена")
     tradeoffs = []
     if rate["cancellation"] == "non_refundable":
         tradeoffs.append("Невозвратный тариф — дешевле, но деньги не вернуть")
@@ -322,6 +364,10 @@ def _explain(label: str, combo: dict, brief: dict) -> dict:
         tradeoffs.append("Далеко от пляжа")
     if hotel["stars"] <= 3:
         tradeoffs.append("Простой отель")
+    if out["stops"]:
+        tradeoffs.append(f"Пересадка, ожидание {out.get('layover_min', 0) // 60} ч")
+    if brief.get("children_ages") and not hotel["kids_friendly"]:
+        tradeoffs.append("Отель не ориентирован на детей")
     risks = [c["message"] for c in combo["checks"] if c["status"] == "warn"]
     if brief.get("budget_rub") and combo["total_rub"] > brief["budget_rub"]:
         risks.append(f"Выше бюджета на {combo['total_rub'] - brief['budget_rub']:,} ₽".replace(",", " "))

@@ -471,6 +471,16 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/DestinationCard" }
+        rejected:
+          type: array
+          description: Отсеянные направления с причиной — «почему не Анталья»
+          items:
+            type: object
+            required: [destination_id, city, reason]
+            properties:
+              destination_id: { type: string }
+              city: { type: string }
+              reason: { type: string }
 
     DestinationCard:
       type: object
