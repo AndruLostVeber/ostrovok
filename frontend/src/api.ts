@@ -1,10 +1,16 @@
-import type { Action, Cart, Meta, Order, TurnResponse } from "./types";
+import type { Action, Cart, Meta, Order, PostPurchaseKind, PostPurchaseRequest, SessionView, TurnResponse } from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init });
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({}));
-    throw new Error(typeof body.detail === "string" ? body.detail : `HTTP ${resp.status}`);
+    throw new ApiError(resp.status, typeof body.detail === "string" ? body.detail : `Ошибка сервера (${resp.status})`);
   }
   return resp.json() as Promise<T>;
 }
@@ -15,9 +21,13 @@ const post = <T>(path: string, body?: unknown) =>
 export const api = {
   meta: () => call<Meta>("/api/meta"),
   createSession: () => post<TurnResponse>("/api/sessions"),
+  getSession: (id: string) => call<SessionView>(`/api/sessions/${id}`),
   sendMessage: (id: string, text: string) => post<TurnResponse>(`/api/sessions/${id}/messages`, { text }),
   sendAction: (id: string, action: Action) => post<TurnResponse>(`/api/sessions/${id}/actions`, action),
   getCart: (id: string) => call<Cart>(`/api/sessions/${id}/cart`),
   checkout: (id: string, contact_name: string) =>
     post<Order>(`/api/sessions/${id}/checkout`, { contact_name, payment_method: "mock_card" }),
+  getOrder: (id: string) => call<Order>(`/api/orders/${id}`),
+  postPurchase: (orderId: string, kind: PostPurchaseKind, comment = "") =>
+    post<PostPurchaseRequest>(`/api/orders/${orderId}/requests`, { kind, comment }),
 };
