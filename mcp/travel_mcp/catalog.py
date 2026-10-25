@@ -112,11 +112,16 @@ def search_destinations(month: int, origin_id: str, trip_type: str = "any", min_
 
 
 def _segment(kind: str, seg_id: str, carrier: str, depart: datetime, minutes: int, to_tz: str,
-             stops: int, price: int, baggage: bool) -> dict:
+             stops: int, price: int, baggage: bool, via: str | None = None, layover_min: int = 0) -> dict:
     arrive = (depart + timedelta(minutes=minutes)).astimezone(ZoneInfo(to_tz))
     return {"id": seg_id, "kind": kind, "carrier": carrier, "depart_at": depart.isoformat(),
             "arrive_at": arrive.isoformat(), "duration_min": minutes, "stops": stops,
-            "price_rub": price, "baggage": baggage}
+            "price_rub": price, "baggage": baggage, "via": via, "layover_min": layover_min}
+
+
+# три типовых рейса: ночной дешёвый без багажа, дневной, вечерний подороже.
+# Для рейсов с пересадкой дешёвый ждёт дольше всех — классический компромисс «цена против времени».
+FLIGHT_SLOTS = [(2, 0.8, False, 420), (11, 1.0, True, 180), (19, 1.15, True, 120)]
 
 
 def _one_way(origin: dict, dest: dict, day: date, pax: float, forward: bool) -> list[dict]:
@@ -125,13 +130,14 @@ def _one_way(origin: dict, dest: dict, day: date, pax: float, forward: bool) -> 
     base = _ticket_rub(origin, dest)
     rng = _rng("fl", src["id"], dst["id"], day.isoformat())
     out = []
-    # три типовых рейса: ночной дешёвый, дневной, вечерний с багажом
-    for i, (dep_hour, price_k, baggage) in enumerate([(2, 0.8, False), (11, 1.0, True), (19, 1.15, True)]):
+    for i, (dep_hour, price_k, baggage, layover) in enumerate(FLIGHT_SLOTS):
         depart = datetime.combine(day, time(dep_hour, rng.choice([0, 15, 30, 45])), ZoneInfo(src["tz"]))
-        minutes = int(hours * 60 + rng.randint(-20, 40) + (90 * i if stops else 0))
+        layover_min = layover if stops else 0
+        minutes = int((hours - (3.5 if stops else 0)) * 60 + rng.randint(-20, 40) + layover_min)
         price = int(base * price_k * pax * rng.uniform(0.92, 1.1))
         seg_id = f"fl_{src['id']}_{dst['id']}_{day:%Y%m%d}_{i}"
-        out.append(_segment("flight", seg_id, "Синтетик Эйр", depart, minutes, dst["tz"], stops, price, baggage))
+        out.append(_segment("flight", seg_id, "Синтетик Эйр", depart, minutes, dst["tz"], stops, price, baggage,
+                            via="IST" if stops else None, layover_min=layover_min))
     train_hours = dest["train_hours"].get(origin["id"])
     if train_hours:
         depart = datetime.combine(day, time(rng.choice([8, 16, 22]), 10), ZoneInfo(src["tz"]))
@@ -179,16 +185,21 @@ def search_hotels(destination_id: str, check_in: str, nights: int, adults: int,
         if (children_ages and hotel["adults_only"]) or (pets and not hotel["pets_allowed"]):
             continue
         price_rng = _rng("hp", hotel["hotel_id"], check_in, nights)
-        night = dest["hotel_night_rub"] * (0.55 + 0.25 * (stars - 2)) * occupancy * price_rng.uniform(0.9, 1.15)
+        if price_rng.random() < 0.15:  # на эти даты мест нет — выдача не должна быть одинаковой на любые даты
+            continue
+        family = len(children_ages) >= 2 or adults + len(children_ages) > 3
+        room = "Семейный номер" if family else ("Номер с доп. кроватью" if children_ages else "Стандарт")
+        night = (dest["hotel_night_rub"] * (0.55 + 0.25 * (stars - 2)) * occupancy * (1.15 if family else 1.0)
+                 * price_rng.uniform(0.9, 1.15))
         meals = ["AI", "HB"] if beach and stars >= 4 else ["BB", "RO"]
         rates = []
         for meal in meals:
             flex = int(night * MEALS[meal] * nights)
             free_until = datetime.combine(date.fromisoformat(check_in) - timedelta(days=3), time(23, 59),
                                           ZoneInfo(dest["tz"]))
-            rates.append({"rate_id": f"r_{hotel['hotel_id']}_{meal}_flex", "room": "Стандарт", "meal": meal,
+            rates.append({"rate_id": f"r_{hotel['hotel_id']}_{meal}_flex", "room": room, "meal": meal,
                           "cancellation": "free", "free_cancel_until": free_until.isoformat(), "total_rub": flex})
-            rates.append({"rate_id": f"r_{hotel['hotel_id']}_{meal}_nr", "room": "Стандарт", "meal": meal,
+            rates.append({"rate_id": f"r_{hotel['hotel_id']}_{meal}_nr", "room": room, "meal": meal,
                           "cancellation": "non_refundable", "free_cancel_until": None, "total_rub": int(flex * 0.87)})
         hotels.append({**hotel, "rates": rates})
     return hotels
