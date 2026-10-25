@@ -67,7 +67,9 @@ def parse_text(text: str) -> dict:
         value = int(re.sub(r"\s", "", m.group(1)))
         patch["budget_rub"] = value * 1000 if m.group(2) in ("тыс", "к") or value < 1000 else value
     elif re.search(r"недорог|бюджетн|дешев|эконом", t):
-        patch["budget_rub"] = 150000
+        patch["budget_level"] = "low"
+    elif re.search(r"без ограничен|не эконом|роскош|люкс", t):
+        patch["budget_level"] = "high"
 
     if re.search(r"мор|пляж|купат|остров|загора", t):
         patch["trip_type"] = "beach"
