@@ -51,8 +51,9 @@ def parse_text(text: str) -> dict:
     if "выходн" in t:
         patch["nights"] = 2
 
-    if re.search(r"ребен|ребён|дет(ьми|ей)|сын|доч|малыш", t):
-        ages = [int(a) for a in re.findall(r"(\d{1,2})\s*(?:лет|год)", t) if int(a) < 18]
+    if re.search(r"ребен|ребён|\bдет(и|ьми|ей)\b|сын|доч|малыш", t):
+        ages = [int(a) for m in re.finditer(r"((?:\d{1,2}\s*(?:,|и)\s*)*\d{1,2})\s*(?:лет|год)", t)
+                for a in re.findall(r"\d{1,2}", m.group(1)) if int(a) < 18]  # «3 и 9 лет» → [3, 9]
         patch["children_ages"] = ages or [7]
     if re.search(r"\bодин\b|\bодна\b|соло|в одиночку", t):
         patch["adults"] = 1
@@ -94,7 +95,7 @@ def parse_shift(text: str) -> dict:
     if m := re.search(r"на\s+(\d+|\w+)\s+(?:дн\w*|день)\s+(позже|раньше)", t):
         if n := _num(m.group(1)):
             out["days"] = n if m.group(2) == "позже" else -n
-    if re.search(r"бюджет\w*\s+(меньше|ниже)|подешевле|дешевле", t):
+    if re.search(r"бюджет\w*\s+(?:по)?(?:меньше|ниже)|(?:по)?меньше\s+бюджет|подешевле|дешевле", t):
         out["budget_k"] = 0.8
     return out
 
