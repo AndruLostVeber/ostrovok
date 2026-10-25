@@ -4,8 +4,8 @@
    "bundle_id": "b_HRG_2026-11-16_balanced",
    "label": "balanced",
    "title": "Оптимальный",
-   "total_rub": 155856,
-   "score": 0.614,
+   "total_rub": 154625,
+   "score": 0.624,
    "items": [
     {
      "kind": "outbound",
@@ -15,9 +15,12 @@
      "end_at": "2026-11-16T15:55:00+02:00",
      "price_rub": 58857,
      "details": {
+      "mode": "flight",
       "stops": 0,
       "baggage": true,
-      "duration_min": 310
+      "duration_min": 310,
+      "via": null,
+      "layover_min": 0
      }
     },
     {
@@ -37,14 +40,17 @@
      "title": "Coral Bay Inn 2★",
      "start_at": "2026-11-16T15:00:00+02:00",
      "end_at": "2026-11-23T12:00:00+02:00",
-     "price_rub": 33699,
+     "price_rub": 32468,
      "details": {
       "hotel_id": "h_HRG_06",
       "stars": 2,
       "rating": 7.0,
       "meal": "BB",
+      "room": "Номер с доп. кроватью",
       "cancellation": "free",
+      "free_cancel_until": "2026-11-13T23:59:00+02:00",
       "to_beach_m": 700,
+      "kids_friendly": true,
       "checkin_time": "15:00",
       "checkout_time": "12:00"
      }
@@ -68,9 +74,12 @@
      "end_at": "2026-11-23T17:28:00+03:00",
      "price_rub": 59100,
      "details": {
+      "mode": "flight",
       "stops": 0,
       "baggage": true,
-      "duration_min": 313
+      "duration_min": 313,
+      "via": null,
+      "layover_min": 0
      }
     }
    ],
@@ -88,17 +97,17 @@
    ],
    "explanation": {
     "why": [
-     "Coral Bay Inn 2★, рейтинг 7.0",
-     "Питание: завтраки",
-     "До пляжа 700 м",
-     "Прямой рейс, 5 ч 10 мин"
+     "Лучший баланс цены и удобства по вашим приоритетам",
+     "Отель для семей с детьми",
+     "Прямой дневной рейс",
+     "Бесплатная отмена"
     ],
     "tradeoffs": [
      "Далеко от пляжа",
      "Простой отель"
     ],
     "risks": [
-     "Выше бюджета на 5 856 ₽"
+     "Выше бюджета на 4 625 ₽"
     ]
    }
   },
