@@ -45,6 +45,20 @@ def test_markdown_and_chatter_around_json(fake_llm):
     assert run("на неделю с собакой").patch == {"nights": 7, "pets": True}
 
 
+@pytest.mark.parametrize("raw", [
+    '{"month": 5, "pets": true,}',
+    "{'month': 5, 'pets': True}",
+    "{'month': 5, 'pets': true, 'note': null}",
+])
+def test_lenient_json(raw):
+    assert {k: v for k, v in llm.extract_json(raw).items() if v is not None} == {"month": 5, "pets": True}
+
+
+def test_broken_json_still_errors():
+    with pytest.raises(ValueError):
+        llm.extract_json('{"month": 5, "pets": ')
+
+
 def test_reask_once_after_garbage(fake_llm):
     calls = fake_llm("не понимаю", '{"month": 5}')
     assert run("в мае").patch == {"month": 5}

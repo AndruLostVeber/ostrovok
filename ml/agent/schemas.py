@@ -29,6 +29,8 @@ class TripBrief(BaseModel):
     max_travel_hours: float | None = None
     visa_free_only: bool = False
     weights: Weights = Weights()
+    interests: list[str] = []
+    excluded_destinations: list[str] = []
     destination_id: str | None = None
     assumptions: list[str] = []
     missing: list[str] = []

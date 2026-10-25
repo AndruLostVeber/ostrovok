@@ -628,6 +628,14 @@ components:
             location: { type: number }
             travel_time: { type: number }
             weather: { type: number }
+        interests:
+          type: array
+          description: "Пожелания из закрытого словаря: romantic, nightlife, diving, quiet, shopping, food, culture, nature, all_inclusive, direct_flight, beachfront, flexible, seniors"
+          items: { type: string }
+        excluded_destinations:
+          type: array
+          description: "id направлений, которые пользователь попросил не предлагать («давай другую страну», «только не Египет»)"
+          items: { type: string }
         destination_id: { type: [string, "null"] }
         assumptions: { type: array, items: { type: string }, description: "Слоты, заполненные по умолчанию" }
         missing: { type: array, items: { type: string }, description: "Обязательные слоты без значения" }

@@ -1,5 +1,6 @@
 """LLM-шлюз: выбор провайдера и одна очередь на все вызовы (личный ключ GigaChat держит один запрос)."""
 
+import ast
 import asyncio
 import json
 import logging
@@ -62,13 +63,30 @@ async def complete(messages: list[tuple[str, str]] | str) -> str:
     raise RuntimeError("недостижимо")
 
 
+def _loads_lenient(chunk: str):
+    """Типичные огрехи модели: висячая запятая и одинарные кавычки. Остальное — честная ошибка."""
+    try:
+        return json.loads(chunk)
+    except json.JSONDecodeError as exc:
+        fixed = re.sub(r",\s*([}\]])", r"\1", chunk)
+        try:
+            return json.loads(fixed)
+        except json.JSONDecodeError:
+            pass
+        try:
+            py = re.sub(r"\btrue\b", "True", re.sub(r"\bfalse\b", "False", re.sub(r"\bnull\b", "None", fixed)))
+            return ast.literal_eval(py)
+        except (ValueError, SyntaxError):
+            raise exc from None
+
+
 def extract_json(text: str) -> dict:
     """JSON-объект из ответа модели: без markdown и болтовни вокруг. Схема вместо значений — ошибка."""
     text = re.sub(r"```(?:json)?", "", text).strip()
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
         raise ValueError("в ответе нет JSON-объекта")
-    data = json.loads(text[start:end + 1])
+    data = _loads_lenient(text[start:end + 1])
     if not isinstance(data, dict):
         raise ValueError("ожидался объект")
     if "properties" in data and "type" in data:  # GigaChat иногда возвращает схему вместо значения

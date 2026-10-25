@@ -22,7 +22,8 @@ def health() -> dict:
 @app.post("/agent/turn", response_model=AgentTurnResponse)
 async def turn(req: AgentTurnRequest) -> AgentTurnResponse:
     initial = {"state": req.state.model_dump(), "event": req.event.model_dump(), "messages": [], "trace": [],
-               "next": "", "replan": False, "history": [h.model_dump() for h in req.history], "notes": []}
+               "next": "", "replan": False, "history": [h.model_dump() for h in req.history], "notes": [],
+               "want": None, "exclude_names": []}
     try:
         result = await GRAPH.ainvoke(initial)
         if result["notes"] and result["messages"]:

@@ -99,7 +99,8 @@ def search_destinations(month: int, origin_id: str, trip_type: str = "any", min_
         if visa_free_only and visa["regime"] not in VISA_FREE:
             reasons.append("нужна виза заранее")
         if reasons:
-            rejected.append({"destination_id": dest["id"], "city": dest["city"], "reason": "; ".join(reasons)})
+            rejected.append({"destination_id": dest["id"], "city": dest["city"], "country": dest["country"],
+                             "reason": "; ".join(reasons)})
             continue
         est_total = int(dest["hotel_night_rub"] * nights * max(1.0, pax / 2) + 2 * _ticket_rub(origin, dest) * pax)
         items.append({
