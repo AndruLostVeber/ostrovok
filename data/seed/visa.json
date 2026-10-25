@@ -13,5 +13,12 @@
   "ES": {"regime": "visa", "max_days": null, "note": "Шенгенская виза, оформление заранее"},
   "CY": {"regime": "visa", "max_days": null, "note": "Нужна виза или провиза, оформление заранее"},
   "AM": {"regime": "free", "max_days": 180, "note": "Без визы, можно по внутреннему паспорту"},
-  "GE": {"regime": "free", "max_days": 365, "note": "Без визы"}
+  "GE": {"regime": "free", "max_days": 365, "note": "Без визы"},
+  "ID": {"regime": "on_arrival", "max_days": 30, "note": "Платная виза по прилёту"},
+  "MU": {"regime": "free", "max_days": 60, "note": "Без визы до 60 дней"},
+  "DO": {"regime": "free", "max_days": 60, "note": "Без визы, туристическая карта"},
+  "CN": {"regime": "free", "max_days": 30, "note": "Без визы для туристов, срок и условия проверить перед поездкой"},
+  "OM": {"regime": "free", "max_days": 14, "note": "Без визы до 14 дней"},
+  "AZ": {"regime": "free", "max_days": 90, "note": "Без визы, въезд только авиа"},
+  "UZ": {"regime": "free", "max_days": 60, "note": "Без визы до 60 дней"}
 }

@@ -159,6 +159,9 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
             # страховка: явные слова-маркеры («с бабушкой», «понырять») словарь ловит надёжнее модели
             if extra := hints.from_text(text):
                 u.interests = hints.clean([*(u.interests or []), *extra])
+            # месяц, названный словом, правила находят надёжно; модель иногда его теряет («в Казань ... в ноябре»)
+            if u.month is None and u.date_from is None and (month := rules.parse_text(text).get("month")):
+                u.month = month
         except Exception as exc:  # сеть, лимит, мусор в ответе — не роняем ход
             error = f"{type(exc).__name__}: {exc}"[:200]
             log.warning("LLM-разбор не удался, беру правила: %s", error)

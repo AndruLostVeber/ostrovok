@@ -70,10 +70,40 @@ def _ticket_rub(origin: dict, dest: dict) -> int:
     return int(4500 + _km(origin, dest) * 5.5)
 
 
+def _default_day(month: int) -> date:
+    """Вторая суббота месяца в ближайшем будущем — как у агента, если пользователь не назвал дату."""
+    today = date.today()
+    year = today.year if month > today.month else today.year + 1
+    first = date(year, month, 1)
+    return first + timedelta(days=(5 - first.weekday()) % 7 + 7)
+
+
+def _arrives_in_time(seg: dict, day: date) -> bool:
+    """В день заезда или ночью до 6 утра — первая ночь в отеле не пропадает."""
+    arrive = datetime.fromisoformat(seg["arrive_at"])
+    return arrive.date() == day or (arrive.date() == day + timedelta(days=1) and arrive.hour < 6)
+
+
+def min_trip_price(origin_id: str, destination_id: str, day: date, nights: int, adults: int, children: int = 0,
+                   pets: bool = False) -> int | None:
+    """Честное «от»: самый дешёвый рейс туда и обратно + самый дешёвый тариф + трансферы на эти даты.
+    Рейсы, прибывающие на день позже заезда, не считаем — агент такие пакеты не собирает."""
+    hotels = search_hotels(destination_id, day.isoformat(), nights, adults, [7] * children, pets)
+    if not hotels:
+        return None
+    transport = search_transport(origin_id, destination_id, day.isoformat(), nights, adults, children)
+    arrive_ok = [s for s in transport["outbound"] if _arrives_in_time(s, day)]
+    if not arrive_ok or not transport["return"]:
+        return None
+    transfer = min(t["price_rub"] for t in search_transfers(destination_id))
+    return (min(s["price_rub"] for s in arrive_ok) + min(s["price_rub"] for s in transport["return"])
+            + min(r["total_rub"] for h in hotels for r in h["rates"]) + 2 * transfer)
+
+
 def search_destinations(month: int, origin_id: str, trip_type: str = "any", min_sea_c: float | None = None,
                         min_air_c: float | None = None, max_travel_hours: float | None = None,
                         visa_free_only: bool = False, nights: int = 7, adults: int = 2, children: int = 0,
-                        limit: int = 10) -> dict:
+                        limit: int = 10, date_out: str | None = None, pets: bool = False) -> dict:
     origin = origins()[origin_id]
     if trip_type == "beach":
         min_sea_c = BEACH_DEFAULTS["min_sea_c"] if min_sea_c is None else min_sea_c
@@ -102,7 +132,10 @@ def search_destinations(month: int, origin_id: str, trip_type: str = "any", min_
             rejected.append({"destination_id": dest["id"], "city": dest["city"], "country": dest["country"],
                              "reason": "; ".join(reasons)})
             continue
-        est_total = int(dest["hotel_night_rub"] * nights * max(1.0, pax / 2) + 2 * _ticket_rub(origin, dest) * pax)
+        day = date.fromisoformat(date_out) if date_out else _default_day(month)
+        est_total = min_trip_price(origin_id, dest["id"], day, nights, adults, children, pets)
+        if est_total is None:  # на эти даты нет отелей или рейсов — грубая оценка по справочнику
+            est_total = int(dest["hotel_night_rub"] * nights * max(1.0, pax / 2) + 2 * _ticket_rub(origin, dest) * pax)
         items.append({
             "destination_id": dest["id"], "city": dest["city"], "country": dest["country"], "tags": dest["tags"],
             "climate": climate, "travel": {"mode": "flight", "hours": hours, "stops": stops},

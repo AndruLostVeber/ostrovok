@@ -29,11 +29,11 @@ def list_origins() -> list[dict]:
 def search_destinations(month: int, origin_id: str, trip_type: str = "any", min_sea_c: float | None = None,
                         min_air_c: float | None = None, max_travel_hours: float | None = None,
                         visa_free_only: bool = False, nights: int = 7, adults: int = 2, children: int = 0,
-                        limit: int = 10) -> dict:
+                        limit: int = 10, date_out: str | None = None, pets: bool = False) -> dict:
     """Направления под месяц и тип отдыха. Для trip_type=beach тёплыми должны быть и вода, и воздух.
-    Отсеянные направления возвращаются в rejected с причиной."""
+    Отсеянные направления возвращаются в rejected с причиной. est_total_rub — реальный минимум на date_out."""
     return catalog.search_destinations(month, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,
-                                       visa_free_only, nights, adults, children, limit)
+                                       visa_free_only, nights, adults, children, limit, date_out, pets)
 
 
 @mcp.tool(annotations=READ_ONLY)

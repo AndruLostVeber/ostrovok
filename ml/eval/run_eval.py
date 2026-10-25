@@ -160,8 +160,9 @@ async def run_case(case: dict) -> dict:
                     r["top_destination_ok"] = all(c["country"] != case["first_destination_not_country"]
                                                   for c in dests[0]["items"])
                     r["top_destination"] = ", ".join(c["city"] for c in dests[0]["items"])
+                r.setdefault("price_est", (top["destination_id"], top["price_from_rub"]))
                 resp = await s.send({"kind": "action", "action": {"type": "select_destination",
-                                                                   "destination_id": dests[0]["items"][0]["destination_id"]}})
+                                                                   "destination_id": top["destination_id"]}})
                 continue
             bundles = blocks_of(resp, "bundle_comparison")
             if bundles:
@@ -169,6 +170,10 @@ async def run_case(case: dict) -> dict:
                 r.setdefault("turns_to_first_rec", s.turns - 1)
                 for b in bundles[0]["items"]:
                     r["connection_errors"] += [f"{b['label']}: {e}" for e in verify_bundle(b, s.state["brief"]["nights"])]
+                est = r.get("price_est")
+                if est and "price_est_ratio" not in r and s.state["brief"].get("destination_id") == est[0]:
+                    cheapest = min(b["total_rub"] for b in bundles[0]["items"])
+                    r["price_est_ratio"] = round(cheapest / est[1], 3)  # 1.0 — «от» на карточке совпал с реальным минимумом
                 balanced = next(b for b in bundles[0]["items"] if b["label"] == "balanced")
                 r["balanced_warnings"] = sum(c["status"] == "warn" for c in balanced["checks"])
                 budget = s.state["brief"].get("budget_rub")
@@ -243,6 +248,7 @@ def summarize(results: list[dict]) -> dict:
     replans = [r["replan"] for r in results if r["replan"] is not None]
     redirects = [r["redirect"] for r in results if r.get("redirect") is not None]
     tops = [r["top_destination_ok"] for r in results if r.get("top_destination_ok") is not None]
+    ratios = [r["price_est_ratio"] for r in results if "price_est_ratio" in r]
     budgets = [r["balanced_in_budget"] for r in results if r.get("balanced_in_budget") is not None]
     warns = [r["balanced_warnings"] for r in results if "balanced_warnings" in r]
     return {
@@ -261,6 +267,9 @@ def summarize(results: list[dict]) -> dict:
         "replans_ok": f"{sum(x['ok'] for x in replans)}/{len(replans)}",
         "redirects_ok": f"{sum(x['ok'] for x in redirects)}/{len(redirects)}",
         "wishes_top_ok": f"{sum(tops)}/{len(tops)}",
+        "price_est_median_err_pct": round(100 * statistics.median(abs(x - 1) for x in ratios), 1) if ratios else None,
+        "price_est_max_err_pct": round(100 * max(abs(x - 1) for x in ratios), 1) if ratios else None,
+        "price_est_below_real": f"{sum(x >= 0.999 for x in ratios)}/{len(ratios)}",
         "llm_calls_avg": round(statistics.mean(r["llm_calls"] for r in results), 2),
         "llm_fallbacks": sum(r["fallbacks"] for r in results),
         "agent_time_avg_s": round(statistics.mean(r["agent_time"] for r in results), 2),
@@ -295,6 +304,9 @@ ROWS = [("Доведено до корзины", lambda s: f"{s['completed']}/{s
         ("Пересборка без поиска с нуля", lambda s: s["replans_ok"]),
         ("Смена направления по ходу («другую страну», «покажи Дубай»)", lambda s: s.get("redirects_ok", "—")),
         ("Пожелания и исключения учтены в первой выдаче", lambda s: s.get("wishes_top_ok", "—")),
+        ("Ориентир «от» на карточке vs реальный минимум: медиана / макс. расхождение",
+         lambda s: f"{s.get('price_est_median_err_pct', '—')} % / {s.get('price_est_max_err_pct', '—')} %"),
+        ("«От» не выше реального минимума", lambda s: s.get("price_est_below_real", "—")),
         ("Вызовов LLM на сценарий / откатов на правила", lambda s: f"{s['llm_calls_avg']} / {s['llm_fallbacks']}"),
         ("Время агента на сценарий (среднее)", lambda s: f"{s['agent_time_avg_s']} с")]
 

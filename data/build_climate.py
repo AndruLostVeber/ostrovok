@@ -18,7 +18,13 @@ ROOT = Path(__file__).resolve().parent
 YEARS = (2023, 2025)
 START, END = f"{YEARS[0]}-01-01", f"{YEARS[1]}-12-31"
 N_YEARS = YEARS[1] - YEARS[0] + 1
-RAIN_MM = 1.0
+# ERA5 в тропиках считает дождём морось: при пороге 1 мм у Пхукета в ноябре 25 дней, по станциям ~15.
+# С порогом 3 мм тропики совпадают со справочниками, а в средних широтах (Сочи, Анталья) точнее 1 мм.
+TROPICS_LAT = 23.5
+
+
+def rain_threshold(lat: float) -> float:
+    return 3.0 if abs(lat) < TROPICS_LAT else 1.0
 
 
 def fetch(base: str, params: dict) -> dict:
@@ -59,19 +65,21 @@ def build_one(dest: dict) -> dict:
         if not any(sea.values()):
             raise RuntimeError(f"{dest['id']}: Marine API вернул пустую воду — сдвиньте sea_lat/sea_lon в море")
 
+    threshold = rain_threshold(dest["lat"])
     months = {}
     for m in range(1, 13):
         months[str(m)] = {
             "air_max_c": round(mean(t_max[m]), 1),
             "sea_c": round(mean(sea[m]), 1) if sea.get(m) else None,
-            "rainy_days": round(sum(v > RAIN_MM for v in rain[m]) / N_YEARS, 1),
+            "rainy_days": round(sum(v > threshold for v in rain[m]) / N_YEARS, 1),
         }
     return months
 
 
 def main() -> None:
     destinations = json.loads((ROOT / "seed" / "destinations.json").read_text(encoding="utf-8"))
-    result = {"source": f"open-meteo archive+marine {YEARS[0]}-{YEARS[1]}", "destinations": {}}
+    result = {"source": f"open-meteo archive+marine {YEARS[0]}-{YEARS[1]}",
+              "rainy_day": f"осадки > 3 мм в тропиках (|широта| < {TROPICS_LAT}°), > 1 мм в остальных", "destinations": {}}
     for dest in destinations:
         result["destinations"][dest["id"]] = build_one(dest)
         nov = result["destinations"][dest["id"]]["11"]

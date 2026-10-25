@@ -63,6 +63,8 @@ def _merge(brief: dict, patch: dict, assumed: bool = False) -> None:
     if patch.get("month") and "date_from" not in patch:
         brief["date_from"] = rules.default_date_from(patch["month"])
         brief["assumptions"] = sorted(set(brief["assumptions"]) | {"date_from"})
+    if patch.get("date_from") and brief.get("month") != int(patch["date_from"][5:7]):
+        brief["month"] = int(patch["date_from"][5:7])  # дата без месяца (так отвечает LLM) — месяц берём из даты
     if "children_ages" in patch and "adults" not in patch and "adults" not in brief["assumptions"]:
         brief["assumptions"] = sorted(set(brief["assumptions"]) | {"adults"})
 
@@ -284,7 +286,8 @@ async def destinations(gs: GraphState) -> GraphState:
             month=brief["month"], origin_id=brief["origin_city"], trip_type=brief["trip_type"],
             min_sea_c=brief.get("min_sea_c"), min_air_c=brief.get("min_air_c"),
             max_travel_hours=brief.get("max_travel_hours"), visa_free_only=brief.get("visa_free_only", False),
-            nights=brief["nights"], adults=brief["adults"], children=len(brief["children_ages"]), limit=30)
+            nights=brief["nights"], adults=brief["adults"], children=len(brief["children_ages"]), limit=40,
+            date_out=brief.get("date_from"), pets=brief.get("pets", False))
         everything = found["items"] + found["rejected"]
         excluded = set(brief.get("excluded_destinations") or [])
         excluded |= {d["destination_id"] for name in gs.get("exclude_names", []) for d in everything if _name_hit(name, d)}

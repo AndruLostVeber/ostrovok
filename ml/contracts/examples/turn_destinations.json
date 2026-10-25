@@ -153,7 +153,7 @@
          "hours": 4.5,
          "stops": 0
         },
-        "price_from_rub": 186103,
+        "price_from_rub": 135611,
         "visa": {
          "regime": "on_arrival",
          "max_days": 30,
@@ -183,7 +183,7 @@
          "hours": 4.6,
          "stops": 0
         },
-        "price_from_rub": 183612,
+        "price_from_rub": 124964,
         "visa": {
          "regime": "on_arrival",
          "max_days": 30,
@@ -200,9 +200,7 @@
          "Много семейных отелей",
          "Виза не нужна"
         ],
-        "warnings": [
-         "Ориентир дороже бюджета"
-        ],
+        "warnings": [],
         "climate": {
          "month": 11,
          "air_max_c": 31.1,
@@ -215,7 +213,7 @@
          "hours": 5.2,
          "stops": 0
         },
-        "price_from_rub": 271018,
+        "price_from_rub": 175326,
         "visa": {
          "regime": "free",
          "max_days": 90,
@@ -268,6 +266,36 @@
         "destination_id": "AER",
         "city": "Сочи",
         "reason": "вода 17.0 °C — ниже 24.0 °C; воздух 16.6 °C — ниже 25.0 °C"
+       },
+       {
+        "destination_id": "PQC",
+        "city": "Фукуок",
+        "reason": "дорога 10.1 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "DPS",
+        "city": "Бали",
+        "reason": "дорога 13.2 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "MRU",
+        "city": "Маврикий",
+        "reason": "дорога 11.4 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "PUJ",
+        "city": "Пунта-Кана",
+        "reason": "дорога 12.2 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "SYX",
+        "city": "Санья",
+        "reason": "дорога 9.6 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "MCT",
+        "city": "Маскат",
+        "reason": "дорога 9.0 ч — дольше 8.0 ч"
        }
       ]
      }
@@ -335,7 +363,7 @@
       "hours": 4.5,
       "stops": 0
      },
-     "price_from_rub": 186103,
+     "price_from_rub": 135611,
      "visa": {
       "regime": "on_arrival",
       "max_days": 30,
@@ -365,7 +393,7 @@
       "hours": 4.6,
       "stops": 0
      },
-     "price_from_rub": 183612,
+     "price_from_rub": 124964,
      "visa": {
       "regime": "on_arrival",
       "max_days": 30,
@@ -382,9 +410,7 @@
       "Много семейных отелей",
       "Виза не нужна"
      ],
-     "warnings": [
-      "Ориентир дороже бюджета"
-     ],
+     "warnings": [],
      "climate": {
       "month": 11,
       "air_max_c": 31.1,
@@ -397,7 +423,7 @@
       "hours": 5.2,
       "stops": 0
      },
-     "price_from_rub": 271018,
+     "price_from_rub": 175326,
      "visa": {
       "regime": "free",
       "max_days": 90,
@@ -423,14 +449,14 @@
     "tool": "search_destinations",
     "summary": "направления на ноябре",
     "status": "ok",
-    "duration_ms": 392
+    "duration_ms": 338
    },
    {
     "node": "destinations",
     "tool": null,
     "summary": "подходит 4, исключено 0, пожелания: нет",
     "status": "ok",
-    "duration_ms": 587
+    "duration_ms": 498
    }
   ],
   "llm_mode": "gigachat"

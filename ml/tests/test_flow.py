@@ -107,14 +107,14 @@ def test_hidden_interests_rank_destinations():
     resp = chat.say("медовый месяц, хотим понырять с маской, ноябрь, из Москвы, неделя")
     assert {"romantic", "diving"} <= set(chat.state["brief"]["interests"])
     top = chat.cards(resp)[0]
-    assert top["destination_id"] in {"HRG", "SSH", "MLE"}
+    assert top["destination_id"] in {"HRG", "SSH", "MLE", "MRU", "PQC", "MCT"}  # места с тегом diving
     assert any("дайвинг" in w for w in top["why"])
 
 
 def test_nightlife_lifts_party_places():
     chat = Chat()
     top = chat.cards(chat.say("хочется тусовок и ночной жизни у моря в январе, из Москвы, неделя"))[0]
-    assert top["destination_id"] in {"HKT", "GOI"}
+    assert top["destination_id"] in {"HKT", "GOI", "DPS"}  # пляжные места с тегом nightlife
 
 
 def test_kids_add_assumed_travel_limit_and_weights():
@@ -134,6 +134,22 @@ def test_diving_implies_sea(monkeypatch):
     brief = chat.state["brief"]
     assert brief["trip_type"] == "beach" and "trip_type" in brief["assumptions"]
     assert all(c["climate"]["sea_c"] and c["climate"]["sea_c"] >= 24 for c in chat.cards(resp))
+
+
+def test_date_without_month_sets_month(monkeypatch):
+    from agent import understand as u
+    from agent.understand import Result
+
+    async def fake(text, brief, history):
+        return Result(patch={"origin_city": "MOW", "date_from": "2026-11-01", "nights": 2, "trip_type": "city"},
+                      destination="Казань", trace={"node": "parse", "tool": "llm", "summary": "", "status": "ok",
+                                                   "duration_ms": 0})
+
+    monkeypatch.setattr(graph, "understand", fake)
+    chat = Chat()
+    chat.say("Из Москвы в Казань на поезде на три дня в ноябре")
+    assert chat.state["brief"]["month"] == 11
+    assert chat.state["brief"]["destination_id"] == "KZN" and chat.state["stage"] == "options"
 
 
 def test_assumed_travel_limit_is_soft():
