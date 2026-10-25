@@ -7,7 +7,6 @@
 import json
 import logging
 import math
-import re
 import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -90,19 +89,6 @@ class Result:
     trace: dict = field(default_factory=dict)
 
 
-def _extract_json(text: str) -> dict:
-    text = re.sub(r"```(?:json)?", "", text).strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end < start:
-        raise ValueError("в ответе нет JSON-объекта")
-    data = json.loads(text[start:end + 1])
-    if not isinstance(data, dict):
-        raise ValueError("ожидался объект")
-    if "properties" in data and "type" in data:  # GigaChat иногда возвращает схему вместо значения
-        raise ValueError("вернул схему вместо значений")
-    return data
-
-
 async def _ask_llm(text: str, brief: dict, history: list[dict]) -> Understood:
     known = {k: brief.get(k) for k in BRIEF_KEYS if brief.get(k) not in (None, [], False)}
     lines = "\n".join(f"{'Пользователь' if h['role'] == 'user' else 'Агент'}: {h['text'][:200]}" for h in history[-4:])
@@ -111,11 +97,11 @@ async def _ask_llm(text: str, brief: dict, history: list[dict]) -> Understood:
     messages = [("system", system), ("human", f"Сообщение: «{text}»\nОтвет:")]
     raw = await llm.complete(messages)
     try:
-        return Understood.model_validate(_extract_json(raw))
+        return Understood.model_validate(llm.extract_json(raw))
     except (ValueError, ValidationError) as exc:
         log.info("переспрашиваю LLM: %s | ответ: %s", exc, raw[:200])
         messages += [("ai", raw), ("human", f"Ответ не подошёл: {str(exc)[:200]}. Верни только JSON-объект по правилам.")]
-        return Understood.model_validate(_extract_json(await llm.complete(messages)))
+        return Understood.model_validate(llm.extract_json(await llm.complete(messages)))
 
 
 def _from_rules(text: str, brief: dict) -> Understood:

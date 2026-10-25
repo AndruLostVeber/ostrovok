@@ -11,6 +11,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from agent import checks, rules
+from agent.explain import explain
 from agent.tools import Tools
 from agent.understand import understand
 
@@ -402,14 +403,61 @@ def pick_bundles(combos: list[dict], brief: dict) -> dict[str, dict]:
     for_kids = (lambda c: c["hotel"]["kids_friendly"]) if kids else (lambda c: True)
     no_night = (lambda c: not any(ch["code"] == "night_arrival" for ch in c["checks"])) if kids else (lambda c: True)
 
-    cheapest = min(combos, key=lambda c: c["total_rub"])
     no_warn = lambda c: all(ch["status"] == "ok" for ch in c["checks"])  # noqa: E731
-    comfort_pool = _prefer(combos, for_kids, no_night, no_warn, lambda c: not budget or c["total_rub"] <= budget * 1.3)
-    comfort = max(comfort_pool, key=lambda c: (c["comfort"], -c["total_rub"]))
-    rest = [c for c in combos if c is not cheapest and c is not comfort] or combos
-    balanced_pool = _prefer(rest, for_kids, no_night, lambda c: not budget or c["total_rub"] <= budget)
-    balanced = max(balanced_pool, key=lambda c: c["score"])
+
+    cheapest = min(combos, key=lambda c: c["total_rub"])
+    rest = [c for c in combos if c is not cheapest] or combos
+    balanced = max(_prefer(rest, for_kids, no_night, lambda c: not budget or c["total_rub"] <= budget),
+                   key=lambda c: c["score"])
+    # «Комфортный» обязан быть комфортнее «Оптимального» — иначе метка врёт
+    others = [c for c in rest if c is not balanced] or rest
+    better = [c for c in others if c["comfort"] > balanced["comfort"]] or others
+    comfort = max(_prefer(better, for_kids, no_night, no_warn, lambda c: not budget or c["total_rub"] <= budget * 1.3),
+                  key=lambda c: (c["comfort"], -c["total_rub"]))
     return {"cheapest": cheapest, "balanced": balanced, "comfort": comfort}
+
+
+WEIGHT_NAMES = {"price": "цена", "travel_time": "время в пути", "location": "близость к пляжу", "meal": "питание",
+                "cancellation": "гибкая отмена", "weather": "погода"}
+
+
+def _trip_facts(brief: dict, city: str) -> dict:
+    kids = brief.get("children_ages") or []
+    weights = brief.get("weights") or {}
+    top = sorted(weights, key=lambda k: -weights[k])[:2] if weights else ["price", "travel_time"]
+    return {"кто": f"{brief['adults']} взрослых" + (f", дети: {', '.join(map(str, kids))} лет" if kids else ""),
+            "питомец": bool(brief.get("pets")), "направление": city, "ночей": brief["nights"],
+            "бюджет_руб": brief.get("budget_rub") or "не задан", "важнее_всего": [WEIGHT_NAMES.get(k, k) for k in top]}
+
+
+def _segment_facts(seg: dict) -> dict:
+    dep, arr = datetime.fromisoformat(seg["depart_at"]), datetime.fromisoformat(seg["arrive_at"])
+    facts = {"вид": "рейс" if seg["kind"] == "flight" else "поезд", "отправление": f"{dep:%d.%m %H:%M}",
+             "прибытие": f"{arr:%H:%M}", "в_пути": f"{seg['duration_min'] // 60} ч {seg['duration_min'] % 60} мин",
+             "пересадок": seg["stops"], "багаж": "включён" if seg["baggage"] else "нет"}
+    if seg["stops"]:
+        facts["ожидание_пересадки"] = f"{seg.get('layover_min', 0) // 60} ч"
+    return facts
+
+
+def _bundle_facts(label: str, combo: dict, brief: dict) -> dict:
+    hotel, rate = combo["hotel"], combo["rate"]
+    budget = brief.get("budget_rub")
+    cancel = "невозвратный тариф"
+    if rate["cancellation"] == "free":
+        until = rate.get("free_cancel_until")
+        cancel = "бесплатная отмена" + (f" до {datetime.fromisoformat(until):%d.%m}" if until else "")
+    return {
+        "название": LABEL_TITLES[label],
+        "цена_всего_руб": combo["total_rub"],
+        "сверх_бюджета_руб": max(0, combo["total_rub"] - budget) if budget else 0,
+        "туда": _segment_facts(combo["out"]),
+        "обратно": _segment_facts(combo["back"]),
+        "отель": {"название": hotel["name"], "звёзд": hotel["stars"], "рейтинг": hotel["rating"],
+                  "питание": MEAL_NAMES[rate["meal"]], "номер": rate["room"], "до_пляжа_м": hotel["to_beach_m"],
+                  "подходит_детям": hotel["kids_friendly"], "отмена": cancel},
+        "предупреждения": [c["message"] for c in combo["checks"] if c["status"] != "ok"],
+    }
 
 
 def _explain(label: str, combo: dict, brief: dict) -> dict:
@@ -471,14 +519,18 @@ async def options(gs: GraphState) -> GraphState:
         return gs
 
     picks = pick_bundles(combos, brief)
+    _step(gs, "options", f"собрано {len(combos)} состыкованных пакетов, выбрано 3", started)
+    city = next((d["city"] for d in st["destinations"] if d["destination_id"] == dest_id), dest_id)
+    ex = await explain(_trip_facts(brief, city), {k: _bundle_facts(k, c, brief) for k, c in picks.items()},
+                       {k: _explain(k, c, brief) for k, c in picks.items()})
+    gs["trace"].append(ex.trace)
 
     bundles = []
     for label in ("cheapest", "balanced", "comfort"):
         c = picks[label]
         bundles.append({"bundle_id": f"b_{dest_id}_{brief['date_from']}_{label}", "label": label,
                         "title": LABEL_TITLES[label], "total_rub": c["total_rub"], "score": c["score"],
-                        "items": c["items"], "checks": c["checks"], "explanation": _explain(label, c, brief)})
-    _step(gs, "options", f"собрано {len(combos)} состыкованных пакетов, выбрано 3", started)
+                        "items": c["items"], "checks": c["checks"], "explanation": ex.explanations[label]})
 
     blocks: list[dict] = [_brief_chips(brief)]
     if gs["replan"] and previous:
@@ -492,9 +544,10 @@ async def options(gs: GraphState) -> GraphState:
         blocks.append({"type": "plan_diff", "changes": changes})
     blocks.append({"type": "bundle_comparison", "items": bundles})
     st["bundles"], st["stage"], st["selected_bundle_id"] = bundles, "options", None
-    city = next((d["city"] for d in st["destinations"] if d["destination_id"] == dest_id), dest_id)
     text = (f"Пересобрал варианты, направление то же — {city}." if gs["replan"]
-            else f"Собрал три варианта поездки в {city}: дорога, трансфер и отель уже состыкованы.")
+            else f"{city}: собрал три варианта, дорога, трансфер и отель уже состыкованы.")
+    if ex.summary:
+        text += f" {ex.summary}"
     gs["messages"].append({"text": text, "blocks": blocks})
     return gs
 
