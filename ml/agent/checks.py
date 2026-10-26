@@ -18,6 +18,8 @@ def check_bundle(items: list[dict], has_children: bool = False) -> list[dict]:
     by_kind = {item["kind"]: item for item in items}
     out, hotel = by_kind.get("outbound"), by_kind.get("hotel")
     back, t_in, t_out = by_kind.get("return"), by_kind.get("transfer_in"), by_kind.get("transfer_out")
+    if hotel and not out and not back:  # только отель — дорогу человек берёт на себя, стыковать нечего
+        return [{"code": "hotel_only", "status": "ok", "message": "Дорогу и трансфер до отеля вы берёте на себя"}]
     if not (out and hotel and back):
         return [{"code": "incomplete", "status": "fail", "message": "В пакете нет дороги или отеля"}]
 

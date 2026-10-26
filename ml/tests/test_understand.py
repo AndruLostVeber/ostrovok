@@ -104,9 +104,16 @@ def test_explicit_budget_wins_over_level(fake_llm):
 
 
 def test_unknown_origin_gives_a_note(fake_llm):
+    fake_llm('{"origin_other": "Коврова"}')
+    res = run("из Коврова")
+    assert res.patch == {} and "Коврова" in res.notes[0]
+
+
+def test_origin_by_name_from_llm(fake_llm):
     fake_llm('{"origin_other": "Самара"}')
-    res = run("из Самары")
-    assert res.patch == {} and "Самара" in res.notes[0]
+    assert run("из Самары").patch == {"origin_city": "KUF"}
+    fake_llm('{"origin_city": "Нижний Новгород"}')
+    assert run("из Нижнего Новгорода").patch == {"origin_city": "GOJ"}
 
 
 def test_rules_shift_dates_without_llm(monkeypatch):
@@ -122,3 +129,38 @@ def test_prompt_has_context(fake_llm):
     run("на два дня позже", dict(EMPTY, date_from="2026-11-14"), [{"role": "user", "text": "к морю"}])
     system = calls[0][0][1]
     assert "2026-11-14" in system and "к морю" in system
+
+
+def test_cheaper_is_not_a_booking(fake_llm):
+    # живой GigaChat на это вернул pick: cheapest — и агент положил самый дешёвый пакет в корзину
+    fake_llm('{"pick": "cheapest", "question": true, "interests": ["beachfront"]}')
+    res = run("а можно отель подешевле, но тоже у моря?")
+    assert res.pick is None and res.cheaper
+    fake_llm('{"pick": "cheapest"}')
+    assert run("сразу бронируй самое дешёвое").pick == "cheapest"
+
+
+def test_past_date_moves_to_next_year(fake_llm):
+    from datetime import date
+    fake_llm(f'{{"date_from": "{date.today().year}-01-02", "nights": 3}}')
+    assert run("со 2 января на три ночи").patch["date_from"] > date.today().isoformat()
+
+
+def test_date_range_counts_nights(fake_llm):
+    fake_llm('{"origin_city": "MOW", "date_from": "2026-08-10", "adults": 2, "destination": "Сочи"}')
+    res = run("В Сочи с 10 по 17 августа, вдвоём из Москвы")
+    assert res.patch["nights"] == 7 and res.patch["month"] == 8 and res.patch["date_from"].endswith("-08-10")
+    assert res.patch["date_from"] > __import__("datetime").date.today().isoformat()
+
+
+def test_hotel_only(fake_llm):
+    fake_llm('{"month": 7, "nights": 7, "adults": 2, "destination": "Сочи"}')
+    assert run("Только отель в Сочи на неделю в июле, вдвоём, доберёмся сами").patch["transport"] == "none"
+
+
+def test_train_is_not_hotel_only(fake_llm):
+    # «без самолёта, на поезде» GigaChat вернул как transport: "train", а на переспрос — "none"
+    fake_llm('{"month": 8, "transport": "none", "trip_type": "beach"}')
+    assert "transport" not in run("на море в августе без самолёта, на поезде из Москвы").patch
+    fake_llm('{"month": 8, "transport": "train"}')
+    assert run("на поезде в августе").patch == {"month": 8}

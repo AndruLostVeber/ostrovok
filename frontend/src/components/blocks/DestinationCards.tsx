@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, CloudRain, Plane, Sun, TrainFront, Waves } from "lucide-react";
+import { AlertTriangle, Car, ChevronDown, CloudRain, Plane, Sun, TrainFront, Waves } from "lucide-react";
 import { useState } from "react";
 import { hours, plural, rub, visaLabel } from "../../lib/format";
 import type { DestinationCard, Rejected } from "../../types";
@@ -35,10 +35,12 @@ export function DestinationCards({ items, rejected, active, selectedId, nights, 
               </header>
               <div className="dest-card__body">
                 <div className="dest-card__facts">
-                  <span>
-                    {d.travel.mode === "train" ? <TrainFront size={15} /> : <Plane size={15} />}
-                    {hours(d.travel.hours)} · {d.travel.stops ? `${d.travel.stops} ${plural(d.travel.stops, "пересадка", "пересадки", "пересадок")}` : "прямой"}
-                  </span>
+                  {d.travel ? (
+                    <span>
+                      {d.travel.mode === "train" ? <TrainFront size={15} /> : <Plane size={15} />}
+                      {hours(d.travel.hours)} · {d.travel.stops ? `${d.travel.stops} ${plural(d.travel.stops, "пересадка", "пересадки", "пересадок")}` : "прямой"}
+                    </span>
+                  ) : <span><Car size={15} /> дорога своя</span>}
                   <span className={`badge badge--${visa.tone}`}>{visa.text}</span>
                 </div>
                 <ul className="why">

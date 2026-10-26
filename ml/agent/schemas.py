@@ -32,6 +32,8 @@ class TripBrief(BaseModel):
     interests: list[str] = []
     excluded_destinations: list[str] = []
     destination_id: str | None = None
+    wanted_destination: str | None = None  # «в Сочи» — помним, пока идут уточнения
+    transport: Literal["included", "none"] = "included"  # none — только отель, дорогу не ищем
     assumptions: list[str] = []
     missing: list[str] = []
 

@@ -34,7 +34,7 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
         <span className={`badge badge--${b.label}`}>{LABELS[b.label]}</span>
         {b.label === "balanced" && <span className="bundle__pick">Советуем</span>}
         <div className="bundle__total">{rub(b.total_rub)}</div>
-        <small>{b.title} · на всех: дорога, трансферы, отель</small>
+        <small>{b.title} · на всех: {byKind.outbound ? "дорога, трансферы, отель" : "только проживание"}</small>
       </header>
 
       {byKind.hotel && <HotelCard item={byKind.hotel} />}

@@ -59,6 +59,26 @@ def test_place_named_in_first_message():
     assert "destination" not in rules.parse_redirect("к морю в Ноябре, на неделю")
 
 
+def test_origins_in_any_case():
+    cases = {"из Самары на неделю": "KUF", "вылет из Нижнего Новгорода": "GOJ", "из Минеральных Вод": "MRV",
+             "из Уфы в июле": "UFA", "из Читы": "HTA", "из Томска": "TOF", "из Омска": "OMS",
+             "Санкт-Петербург": "LED", "Улан-Удэ": "UUD", "екб": "SVX", "из Нижневартовска": "NJC"}
+    for text, code in cases.items():
+        assert rules.parse_text(text).get("origin_city") == code, text
+    assert "origin_city" not in rules.parse_text("к морю в Сочи в июле")
+    assert rules.origin_code("Петропавловска-Камчатского") == "PKC" and rules.origin_code("Ковров") is None
+
+
+def test_origins_match_everywhere():
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    seed = {o["id"]: o["name"] for o in json.loads((root / "data/seed/origins.json").read_text(encoding="utf-8"))}
+    assert seed == rules.ORIGIN_NAMES
+    front = (root / "frontend/src/lib/format.ts").read_text(encoding="utf-8")
+    assert all(f'["{code}", "{name}"]' in front for code, name in seed.items())
+
+
 def test_rules_age_list_and_budget_down():
     assert rules.parse_text("двое детей 3 и 9 лет")["children_ages"] == [3, 9]
     assert rules.parse_text("дети 2, 5 и 11 лет")["children_ages"] == [2, 5, 11]

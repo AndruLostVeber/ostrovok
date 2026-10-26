@@ -152,6 +152,34 @@ def test_date_without_month_sets_month(monkeypatch):
     assert chat.state["brief"]["destination_id"] == "KZN" and chat.state["stage"] == "options"
 
 
+def test_destination_given_as_code(monkeypatch):
+    from agent.understand import Result
+
+    async def fake(text, brief, history):  # так GigaChat ответил на «Из Самары в Сочи в июле вдвоём на неделю»
+        return Result(patch={"origin_city": "KUF", "month": 7, "nights": 7, "adults": 2}, destination="AER",
+                      trace={"node": "parse", "tool": "llm", "summary": "", "status": "ok", "duration_ms": 0})
+
+    monkeypatch.setattr(graph, "understand", fake)
+    chat = Chat()
+    chat.say("Из Самары в Сочи в июле вдвоём на неделю")
+    assert chat.state["brief"]["destination_id"] == "AER" and chat.state["stage"] == "options"
+
+
+def test_origin_answered_with_free_text(monkeypatch):
+    from agent.understand import Result
+    chat = Chat()
+    resp = chat.say("К морю в августе на неделю вдвоём")
+    card = next(b for m in resp["messages"] for b in m["blocks"] if b.get("question_id") == "q_origin")
+
+    async def fake(text, brief, history):  # «Владивосток» модель принимает за направление
+        return Result(destination="Владивосток", trace={"node": "parse", "tool": "llm", "summary": "",
+                                                        "status": "ok", "duration_ms": 0})
+
+    monkeypatch.setattr(graph, "understand", fake)
+    chat.say(action={"type": "answer_question", "question_id": card["question_id"], "free_text": "Владивосток"})
+    assert chat.state["brief"]["origin_city"] == "VVO" and "origin_city" not in chat.state["brief"]["assumptions"]
+
+
 def bundle_label(chat):
     return next(b["label"] for b in chat.state["bundles"] if b["bundle_id"] == chat.state["selected_bundle_id"])
 
@@ -243,3 +271,124 @@ def test_package_level_wish_keeps_destination():
     assert chat.state["brief"]["destination_id"] == first[0]["destination_id"]
     assert chat.state["stage"] == "options"
     assert chat.state["brief"]["weights"]["meal"] > 0.1
+
+
+def test_cheaper_lowers_budget_and_keeps_options(monkeypatch):
+    chat = Chat()
+    first = chat.cards(chat.say(BASE))
+    chat.say(action={"type": "select_destination", "destination_id": first[0]["destination_id"]})
+    balanced = next(b["total_rub"] for b in chat.state["bundles"] if b["label"] == "balanced")
+    chat.say("а можно отель подешевле?")
+    brief = chat.state["brief"]
+    assert chat.state["stage"] == "options" and not chat.state.get("selected_bundle_id")
+    assert brief["budget_rub"] == int(balanced * graph.CHEAPER_K) // 1000 * 1000 and "budget_rub" in brief["assumptions"]
+    assert next(b["total_rub"] for b in chat.state["bundles"] if b["label"] == "balanced") <= balanced
+
+
+def test_named_place_survives_clarification():
+    chat = Chat()
+    resp = chat.say("В Сочи с 10 по 17 августа, вдвоём")
+    card = next(b for m in resp["messages"] for b in m["blocks"] if b.get("question_id") == "q_origin")
+    assert chat.state["brief"]["wanted_destination"] and chat.state["brief"]["nights"] == 7
+    chat.say(action={"type": "answer_question", "question_id": card["question_id"], "option_ids": ["MOW"]})
+    assert chat.state["brief"]["destination_id"] == "AER" and chat.state["stage"] == "options"
+    assert chat.state["brief"]["wanted_destination"] is None
+
+
+def test_hotel_only_needs_no_origin_and_no_transport():
+    chat = Chat()
+    resp = chat.say("Только отель в Сочи на неделю в июле, вдвоём, доберёмся сами")
+    assert chat.state["stage"] == "options" and chat.state["brief"]["origin_city"] is None
+    assert not any(t["tool"] in ("search_transport", "search_transfers") for t in resp["trace"])
+    for b in chat.state["bundles"]:
+        assert [i["kind"] for i in b["items"]] == ["hotel"] and b["checks"][0]["code"] == "hotel_only"
+    assert "дорогу вы берёте на себя" in resp["messages"][-1]["text"]
+
+
+def test_comfort_does_not_come_back_by_train_for_a_day():
+    chat = Chat()
+    chat.say("В Сочи в июле, вдвоём, из Москвы на неделю")
+    comfort = next(b for b in chat.state["bundles"] if b["label"] == "comfort")
+    modes = {i["details"]["mode"] for i in comfort["items"] if i["kind"] in ("outbound", "return")}
+    assert modes == {"flight"}
+
+
+def test_unknown_place_is_named(monkeypatch):
+    chat = Chat()
+    resp = chat.say("Хочу в Париж в мае из Москвы на неделю вдвоём")
+    assert any("Париж" in n and "нет в каталоге" in n for n in chat.notices(resp))
+
+
+def test_latin_and_colloquial_names():
+    sochi = {"destination_id": "AER", "city": "Сочи", "country": "Россия", "aliases": ["sochi", "адлер", "сириус"]}
+    for name in ("Sochi", "Сириус", "Адлер", "Адлере", "AER", "Сочи"):
+        assert graph._name_hit(name, sochi), name
+    assert not graph._name_hit("Париж", sochi)
+
+
+def _over_budget(chat, query):
+    chat.say(query)
+    cheapest = next(b["total_rub"] for b in chat.state["bundles"] if b["label"] == "cheapest")
+    return chat.say(action={"type": "update_brief", "patch": {"budget_rub": int(cheapest * 0.99)}})
+
+
+def test_budget_fit_moves_assumed_date():
+    from agent import rules
+    chat = Chat()
+    resp = _over_budget(chat, "В Сочи в июле, вдвоём, из Москвы на неделю")
+    brief = chat.state["brief"]
+    balanced = next(b for b in chat.state["bundles"] if b["label"] == "balanced")
+    assert any("Сдвинул вылет" in n for n in chat.notices(resp))
+    assert balanced["total_rub"] <= brief["budget_rub"] and brief["date_from"] != rules.default_date_from(7)
+    assert any(t["node"] == "budget_fit" and t["tool"] == "search_transport" for t in resp["trace"])
+
+
+def test_budget_fit_only_suggests_when_dates_are_users():
+    chat = Chat()
+    resp = _over_budget(chat, "В Сочи с 10 по 17 июля, вдвоём, из Москвы")
+    assert chat.state["brief"]["date_from"].endswith("-07-10"), "названные даты агент не двигает сам"
+    assert any("Напишите «на 1 день позже»" in n for n in chat.notices(resp))
+
+
+def test_agent_as_mcp_tool():
+    """Чужой агент: «к морю…» → направления → select → три варианта → select → корзина, состояние передаёт сам."""
+    from fastmcp import Client
+
+    from agent.mcp_server import mcp
+
+    async def scenario():
+        async with Client(mcp) as client:
+            assert {t.name for t in await client.list_tools()} == {"plan_trip", "select"}
+            first = (await client.call_tool("plan_trip", {"message": BASE})).data
+            assert first["stage"] == "destinations" and first["destinations"]
+            dest = first["destinations"][0]["destination_id"]
+            second = (await client.call_tool("select", {"state": first["state"], "destination_id": dest})).data
+            assert [b["label"] for b in second["bundles"]] == ["cheapest", "balanced", "comfort"]
+            balanced = next(b for b in second["bundles"] if b["label"] == "balanced")
+            third = (await client.call_tool("select", {"state": second["state"], "bundle_id": balanced["bundle_id"]})).data
+            return third
+
+    assert asyncio.run(scenario())["stage"] == "cart"
+
+
+def test_why_not_this_hotel():
+    from travel_mcp import catalog
+    chat = Chat()
+    chat.say("В Сочи в июле, вдвоём, из Москвы на неделю")
+    brief = chat.state["brief"]
+    shown = {i["details"]["hotel_id"] for b in chat.state["bundles"] for i in b["items"] if i["kind"] == "hotel"}
+    other = next(h for h in catalog.search_hotels("AER", brief["date_from"], 7, 2) if h["hotel_id"] not in shown)
+    before = dict(chat.state)
+    resp = chat.say(f"а почему не {other['name']}?")
+    text = resp["messages"][0]["text"]
+    assert other["name"] in text and "проживание" in text and "Оптимальный" in text
+    assert chat.state == before, "вопрос ничего не меняет"
+
+
+def test_same_place_when_trip_type_just_clarified():
+    # правила видят «у моря» и ставят пляж; Сочи у моря — место не сбрасываем, а пересобираем
+    chat = Chat()
+    chat.say("В Сочи в июле, вдвоём, из Москвы на неделю")
+    assert chat.state["brief"]["destination_id"] == "AER"
+    chat.say("а можно отель подешевле, но тоже у моря?")
+    assert chat.state["brief"]["destination_id"] == "AER" and chat.state["stage"] == "options"

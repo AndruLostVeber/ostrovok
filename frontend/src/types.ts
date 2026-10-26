@@ -11,7 +11,7 @@ export interface Climate { month: number; air_max_c: number; sea_c: number | nul
 export interface Visa { regime: "none" | "free" | "on_arrival" | "evisa" | "visa"; max_days?: number | null; note?: string }
 export interface DestinationCard {
   destination_id: string; city: string; country: string; why: string[]; warnings?: string[];
-  climate: Climate; travel: { mode: string; hours: number; stops: number }; price_from_rub: number;
+  climate: Climate; travel: { mode: string; hours: number; stops: number } | null; price_from_rub: number;
   visa: Visa; fit_score?: number; tags?: string[];
 }
 export interface Rejected { destination_id: string; city: string; reason: string }
@@ -58,7 +58,8 @@ export interface TripBrief {
   adults: number; children_ages: number[]; pets: boolean; budget_rub?: number | null; trip_type: TripType;
   min_sea_c?: number | null; min_air_c?: number | null; max_travel_hours?: number | null; visa_free_only?: boolean;
   weights?: Weights; interests?: string[]; excluded_destinations?: string[];
-  destination_id?: string | null; assumptions: string[]; missing: string[];
+  destination_id?: string | null; wanted_destination?: string | null; transport?: "included" | "none";
+  assumptions: string[]; missing: string[];
 }
 export interface TripState {
   stage: Stage; brief: TripBrief; destinations: DestinationCard[]; bundles: BundleCard[];

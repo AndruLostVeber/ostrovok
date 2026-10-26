@@ -6,12 +6,14 @@ from fastapi import FastAPI
 
 from agent import checks, llm
 from agent.graph import GRAPH
+from agent.mcp_server import mcp
 from agent.schemas import (AgentTurnRequest, AgentTurnResponse, LlmStatus, TripState, ValidateRequest,
                            ValidateResponse)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("agent")
-app = FastAPI(title="agent", version="0.1.0")
+mcp_app = mcp.http_app(path="/mcp")  # агент сам — MCP-инструмент для чужих систем (agent/mcp_server.py)
+app = FastAPI(title="agent", version="0.1.0", lifespan=mcp_app.lifespan)
 
 
 @app.get("/health")
@@ -48,3 +50,6 @@ def validate(req: ValidateRequest) -> ValidateResponse:
 @app.get("/agent/llm/status", response_model=LlmStatus)
 async def llm_status() -> LlmStatus:
     return LlmStatus(**await llm.status())
+
+
+app.mount("/", mcp_app)  # последним: маршруты выше важнее, /mcp — у MCP-сервера

@@ -29,10 +29,10 @@ PROMPT = """Ты — консультант по путешествиям. От�
 
 
 def _destination_facts(c: dict) -> dict:
-    cl = c["climate"]
+    cl, tr = c["climate"], c.get("travel") or {}
     return {"город": c["city"], "страна": c["country"], "воздух_днём": cl["air_max_c"], "вода": cl["sea_c"],
-            "дождливых_дней_в_месяц": cl["rainy_days"], "дорога_ч": c["travel"]["hours"],
-            "пересадок": c["travel"]["stops"], "виза": c["visa"].get("note") or c["visa"]["regime"],
+            "дождливых_дней_в_месяц": cl["rainy_days"], "дорога_ч": tr.get("hours", "добираетесь сами"),
+            "пересадок": tr.get("stops"), "виза": c["visa"].get("note") or c["visa"]["regime"],
             "особенности": [TAG_NAMES[t] for t in c.get("tags", []) if t in TAG_NAMES],
             "чем_хорошо": c.get("why", []), "предупреждения": c.get("warnings", []), "цена_от_руб": c["price_from_rub"]}
 
@@ -40,7 +40,7 @@ def _destination_facts(c: dict) -> dict:
 def _bundle_facts(b: dict) -> dict:
     items = {i["kind"]: i for i in b["items"]}
     h = items["hotel"]["details"]
-    out, back = items["outbound"], items["return"]
+    out, back = items.get("outbound"), items.get("return")  # нет — только отель, дорогу человек берёт на себя
 
     def seg(s: dict) -> str:
         d = s["details"]
@@ -55,8 +55,9 @@ def _bundle_facts(b: dict) -> dict:
             "о_районе": h.get("district_note"), "адрес": h.get("address"), "сайт_отеля": h.get("website"),
             "для_детей": h.get("kids_friendly"),
             "отмена": "бесплатная" if h.get("cancellation") == "free" else "невозвратный тариф",
-            "туда": seg(out), "обратно": seg(back),
-            "трансфер": f"{items['transfer_in']['details'].get('duration_min')} мин, {items['transfer_in']['price_rub']} руб",
+            "туда": seg(out) if out else "добираетесь сами", "обратно": seg(back) if back else "добираетесь сами",
+            "трансфер": (f"{items['transfer_in']['details'].get('duration_min')} мин, {items['transfer_in']['price_rub']} руб"
+                         if "transfer_in" in items else "нет"),
             "проверки": [c["message"] for c in b["checks"]]}
 
 
@@ -97,7 +98,8 @@ def _rule_answer(question: str, facts: dict) -> str:
         if variants:
             return "; ".join(f"{v['вариант']}: туда {v['туда']}" for v in variants) + "."
         if dests:
-            return "; ".join(f"{d['город']}: ~{d['дорога_ч']:.0f} ч в пути" for d in dests) + "."
+            return "; ".join(f"{d['город']}: ~{d['дорога_ч']:.0f} ч в пути" if isinstance(d["дорога_ч"], (int, float))
+                             else f"{d['город']}: дорогу вы берёте на себя" for d in dests) + "."
     if re.search(r"дет|ребен|малыш", q) and variants:
         return "; ".join(f"{v['вариант']}: отель {'подходит детям' if v['для_детей'] else 'не ориентирован на детей'}"
                          for v in variants) + "."

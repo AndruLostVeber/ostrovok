@@ -7,10 +7,11 @@ import time
 from datetime import date, datetime, time as dtime, timedelta
 from itertools import product
 from typing import Any, TypedDict
+from zoneinfo import ZoneInfo
 
 from langgraph.graph import END, START, StateGraph
 
-from agent import checks, hints, rules
+from agent import checks, contrast, hints, rules
 from agent.answer import answer
 from agent.explain import explain
 from agent.tools import Tools
@@ -24,9 +25,12 @@ DESTINATION_KEYS = {"month", "origin_city", "trip_type", "min_sea_c", "min_air_c
 PLACE_INTERESTS = {"romantic", "nightlife", "diving", "quiet", "shopping", "food", "culture", "nature"}
 
 
-def _resets_destination(brief: dict, patch: dict) -> bool:
+def _resets_destination(brief: dict, patch: dict, current: dict | None = None) -> bool:
     added = set(patch.get("interests") or []) - set(brief.get("interests") or [])
-    return bool(DESTINATION_KEYS & patch.keys()) or bool(added & PLACE_INTERESTS)
+    keys = DESTINATION_KEYS & patch.keys()
+    if current and patch.get("trip_type") in current.get("tags", []):
+        keys.discard("trip_type")  # «тоже у моря» про Сочи — то же место, тип отдыха лишь уточнился
+    return bool(keys) or bool(added & PLACE_INTERESTS)
 DEFAULTS = {"origin_city": "MOW", "nights": 7}
 MEAL_SCORE = {"AI": 1.0, "HB": 0.7, "BB": 0.4, "RO": 0.0}
 MEAL_NAMES = {"AI": "всё включено", "HB": "завтрак и ужин", "BB": "завтраки", "RO": "без питания"}
@@ -71,8 +75,19 @@ def _merge(brief: dict, patch: dict, assumed: bool = False) -> None:
         brief["assumptions"] = sorted(set(brief["assumptions"]) | {"adults"})
 
 
+CHEAPER_K = 0.85  # «подешевле» — потолок на 15 % ниже оптимального варианта на экране (или бюджета)
+
+
+def _cheaper_budget(st: dict, brief: dict) -> int | None:
+    shown = next((b["total_rub"] for b in st.get("bundles") or [] if b["label"] == "balanced"), None)
+    bases = [x for x in (shown, brief.get("budget_rub")) if x]
+    return int(min(bases) * CHEAPER_K) // 1000 * 1000 if bases else None
+
+
 def _match_destination(text: str, cards: list[dict]) -> str | None:
     """«Давай Хургаду» → HRG. По стране — только если в выдаче она одна."""
+    if by_id := [c for c in cards if c["destination_id"] == text.strip().upper()]:
+        return by_id[0]["destination_id"]
     t = text.lower()
     by_city = [c for c in cards if c["city"].lower()[:4] in t]
     if by_city:
@@ -95,6 +110,11 @@ async def apply_event(gs: GraphState) -> GraphState:
 
     if ev["kind"] == "message":
         text = ev.get("text") or ""
+        if st.get("bundles") and contrast.asks_why_not(text):
+            # «а почему не Звезда?» — вопрос о выборе, а не новое место: иначе модель примет отель за направление
+            gs["question"] = text
+            gs["next"] = "answer"
+            return gs
         res = await understand(text, brief, gs["history"])
         gs["trace"].append(res.trace)
         gs["notes"] += res.notes
@@ -113,20 +133,28 @@ async def apply_event(gs: GraphState) -> GraphState:
                 excluded |= {d["destination_id"] for d in st.get("destinations", [])}
             gs["exclude_names"] += res.exclude
             brief["excluded_destinations"] = sorted(excluded)
-            brief["destination_id"] = None
+            brief["destination_id"] = brief["wanted_destination"] = None
         elif res.destination and not (picked and st["stage"] == "destinations"):
-            gs["want"] = res.destination  # места нет на экране — узел направлений поищет его в каталоге
+            # места нет на экране — узел направлений поищет его в каталоге. Запоминаем в брифе:
+            # «В Сочи с 10 по 17 августа» без города вылета сначала уточнит его, и Сочи не должен потеряться
+            gs["want"] = brief["wanted_destination"] = res.destination
             brief["destination_id"] = None
-        if _resets_destination(brief, {**patch, **res.assumed}):
+        current = next((d for d in st.get("destinations") or [] if d["destination_id"] == brief.get("destination_id")),
+                       None)
+        if _resets_destination(brief, {**patch, **res.assumed}, current):
             brief["destination_id"] = None
         elif picked and st["stage"] == "destinations" and not redirect:
             patch["destination_id"] = picked
+        # «подешевле» при показанных вариантах — потолок ниже «Оптимального»; до вариантов это просто «недорого»
+        cheaper = _cheaper_budget(st, brief) if res.cheaper and st.get("bundles") else None
+        if cheaper:
+            res.assumed["budget_rub"] = cheaper
         _merge(brief, patch)
         _merge(brief, res.assumed, assumed=True)
         hints.apply(brief, patch)
         if res.pick:
             st["auto_pick"] = res.pick  # доведём до корзины, как только будут пакеты — даже после уточнений
-        changed = bool(patch or res.assumed or redirect or gs.get("want"))
+        changed = bool(patch or res.assumed or redirect or gs.get("want") or cheaper)
         gs["replan"] = changed and bool(brief.get("destination_id")) and "destination_id" not in patch
         if res.pick and not changed and st.get("bundles") and st["stage"] in ("options", "cart"):
             st["selected_bundle_id"] = next(b["bundle_id"] for b in st["bundles"] if b["label"] == res.pick)
@@ -155,6 +183,9 @@ async def apply_event(gs: GraphState) -> GraphState:
                 gs["trace"].append(res.trace)
                 gs["notes"] += res.notes
                 value = res.patch.get(slot)
+                if slot == "origin_city" and value is None:
+                    # ответ «Владивосток» на «Откуда летим?» модель принимает за направление
+                    value = rules.parse_text(action["free_text"]).get("origin_city")
                 if slot == "month" and value is None and res.patch.get("date_from"):
                     _merge(brief, {"date_from": res.patch["date_from"]})
                     value = int(res.patch["date_from"][5:7])
@@ -164,7 +195,7 @@ async def apply_event(gs: GraphState) -> GraphState:
                 _merge(brief, {slot: value})
             st["pending_questions"] = [q for q in st["pending_questions"] if q != action.get("question_id")]
         elif kind == "select_destination":
-            brief["destination_id"] = action.get("destination_id")
+            brief["destination_id"], brief["wanted_destination"] = action.get("destination_id"), None
         elif kind == "select_bundle":
             st["selected_bundle_id"] = action.get("bundle_id")
             gs["next"] = "picked"
@@ -197,12 +228,12 @@ async def apply_event(gs: GraphState) -> GraphState:
 
 
 async def unclear(gs: GraphState) -> GraphState:
-    tips = {"destinations": "выберите направление выше или поменяйте условия: «в декабре», «без визы», «вода от 26»",
-             "options": "выберите вариант или поменяйте условия: «на два дня позже», «бюджет до 200 тысяч», "
-                        "«с нами собака»",
-             "cart": "оформите заказ в корзине или поменяйте условия — пересоберу варианты"}
+    tips = {"destinations": "Выберите направление выше или поменяйте условия: «в декабре», «без визы», «вода от 26»",
+            "options": "Выберите вариант или поменяйте условия: «на два дня позже», «бюджет до 200 тысяч», "
+                       "«с нами собака»",
+            "cart": "Оформите заказ в корзине или поменяйте условия — пересоберу варианты"}
     stage = gs["state"]["stage"]
-    gs["messages"].append({"text": f"Не нашёл в сообщении новых условий. Можно {tips.get(stage, 'уточнить запрос')}.",
+    gs["messages"].append({"text": f"Не нашёл в сообщении новых условий. {tips.get(stage, 'Уточните запрос')}.",
                            "blocks": []})
     return gs
 
@@ -223,9 +254,12 @@ def _brief_chips(brief: dict) -> dict:
     if brief.get("month"):
         chips.append({"slot": "month", "label": rules.MONTH_TITLES[brief["month"]], "assumed": False})
     if brief.get("date_from"):
-        chips.append({"slot": "date_from", "label": f"Вылет {date.fromisoformat(brief['date_from']):%d.%m}",
+        when = "Заезд" if brief.get("transport") == "none" else "Вылет"
+        chips.append({"slot": "date_from", "label": f"{when} {date.fromisoformat(brief['date_from']):%d.%m}",
                       "assumed": "date_from" in a})
-    if brief.get("origin_city"):
+    if brief.get("transport") == "none":
+        chips.append({"slot": "transport", "label": "Только отель", "assumed": "transport" in a})
+    elif brief.get("origin_city"):
         chips.append({"slot": "origin_city", "label": f"Из: {rules.ORIGIN_NAMES.get(brief['origin_city'])}",
                       "assumed": "origin_city" in a})
     if brief.get("nights"):
@@ -254,7 +288,7 @@ def _question(slot: str) -> dict:
         return {"type": "question_card", "question_id": "q_origin", "slot": slot, "title": "Откуда летим?",
                 "question": "Из какого города начинается поездка?", "mode": "single", "required": True,
                 "allow_free_text": True,
-                "options": [{"id": code, "label": name} for code, name in rules.ORIGIN_NAMES.items()]}
+                "options": [{"id": code, "label": rules.ORIGIN_NAMES[code]} for code in rules.POPULAR_ORIGINS]}
     if slot == "month":
         today = date.today()
         months = [(today.month + i - 1) % 12 + 1 for i in range(1, 5)]
@@ -282,9 +316,17 @@ async def clarify(gs: GraphState) -> GraphState:
 
 
 def _name_hit(name: str, d: dict) -> bool:
-    """«Египта», «в Хургаду» → совпадение по началу слова: падежи не мешают."""
-    stem = name.lower().strip()[:4]
-    return len(stem) >= 3 and (d["city"].lower().startswith(stem) or d.get("country", "").lower().startswith(stem))
+    """«Египта», «в Хургаду» → совпадение по началу слова: падежи не мешают. LLM иногда отвечает кодом — «AER»,
+    а пользователь — латиницей или по-разговорному: «Sochi», «Эмираты», «Роза Хутор» (aliases из каталога)."""
+    if name.strip().upper() == d.get("destination_id"):
+        return True
+    word = name.lower().replace("ё", "е").strip()
+    stem = word[:4]
+    if len(stem) < 3:
+        return False
+    if d["city"].lower().startswith(stem) or d.get("country", "").lower().startswith(stem):
+        return True
+    return any(word.startswith(a[:5]) or a.startswith(stem) for a in d.get("aliases") or [])
 
 
 async def destinations(gs: GraphState) -> GraphState:
@@ -296,7 +338,8 @@ async def destinations(gs: GraphState) -> GraphState:
     async def search(tools: Tools) -> tuple[list[dict], list[dict], set[str]]:
         found = await tools.call(
             "destinations", "search_destinations", f"направления на {rules.MONTH_NAMES[brief['month']]}",
-            month=brief["month"], origin_id=brief["origin_city"], trip_type=brief["trip_type"],
+            month=brief["month"], origin_id=None if _hotel_only(brief) else brief["origin_city"],
+            trip_type=brief["trip_type"],
             min_sea_c=brief.get("min_sea_c"), min_air_c=brief.get("min_air_c"),
             max_travel_hours=brief.get("max_travel_hours"), visa_free_only=brief.get("visa_free_only", False),
             nights=brief["nights"], adults=brief["adults"], children=len(brief["children_ages"]), limit=40,
@@ -319,7 +362,8 @@ async def destinations(gs: GraphState) -> GraphState:
                          "показываю те, что дальше.")
     found = {"items": items}
     brief["excluded_destinations"] = sorted(excluded)
-    if want := gs.get("want"):
+    if want := gs.get("want") or brief.get("wanted_destination"):
+        brief["wanted_destination"] = None  # место разобрано: выбрано, не подошло или его нет в каталоге
         chosen = next((d for d in items if _name_hit(want, d)), None)
         if chosen:  # «покажи лучше Дубай» — сразу собираем пакеты
             brief["destination_id"] = chosen["destination_id"]
@@ -330,6 +374,8 @@ async def destinations(gs: GraphState) -> GraphState:
         unfit = next((r for r in rejected_all if _name_hit(want, r)), None)
         if unfit:
             notes.append(f"{unfit['city']} сейчас не подходит: {unfit['reason']}. Вот что подходит под ваши условия.")
+        else:
+            notes.append(f"«{want[0].upper()}{want[1:]}» пока нет в каталоге — показываю, что подходит под ваши условия.")
 
     items.sort(key=lambda d: (-hints.destination_score(d, brief), d["climate"]["rainy_days"] > 15, d["est_total_rub"]))
     items = items[:3]
@@ -387,7 +433,7 @@ def _destination_reasons(d: dict, items: list[dict], brief: dict) -> list[str]:
     seas = [i["climate"]["sea_c"] for i in items if i["climate"]["sea_c"] is not None]
     if c["sea_c"] is not None and len(items) > 1 and c["sea_c"] == max(seas):
         reasons.append("Самое тёплое море из подходящих")
-    if len(items) > 1 and tr["hours"] == min(i["travel"]["hours"] for i in items):
+    if tr and len(items) > 1 and tr["hours"] == min(i["travel"]["hours"] for i in items):
         reasons.append("Ближе всех" + (" — без пересадок" if tr["stops"] == 0 else ""))
     if len(items) > 1 and d["est_total_rub"] == min(i["est_total_rub"] for i in items):
         reasons.append("Дешевле остальных вариантов")
@@ -423,39 +469,49 @@ def _hotel_title(hotel: dict) -> str:
     return hotel["name"] + (f" {hotel['stars']}★" if hotel["stars"] else "")
 
 
+def _hotel_only(brief: dict) -> bool:
+    return brief.get("transport") == "none"
+
+
 def _assemble(brief: dict, transport: dict, hotels: list[dict], transfers: list[dict]) -> list[dict]:
-    """Все сочетания туда × обратно × тариф отеля. Отбрасываются только пакеты с fail."""
-    taxi = next(t for t in transfers if t["kind"] == "taxi")
-    shuttle = next(t for t in transfers if t["kind"] == "shuttle")
+    """Все сочетания туда × обратно × тариф отеля. Отбрасываются только пакеты с fail.
+    Только отель («доберёмся сами») — пакет из одного проживания, без дороги и трансферов."""
     check_in = date.fromisoformat(brief["date_from"])
     check_out = check_in + timedelta(days=brief["nights"])
     has_kids = bool(brief["children_ages"])
+    legs = [(None, None)] if _hotel_only(brief) else list(product(transport["outbound"], transport["return"]))
     combos = []
-    for out, back, hotel in product(transport["outbound"], transport["return"], hotels):
-        tz = datetime.fromisoformat(out["arrive_at"]).tzinfo
+    for (out, back), hotel in product(legs, hotels):
+        tz = datetime.fromisoformat(out["arrive_at"]).tzinfo if out else ZoneInfo(hotel["tz"])
         for rate in hotel["rates"]:
-            transfer = taxi if has_kids or hotel["stars"] >= 4 else shuttle
             h_start = datetime.combine(check_in, dtime.fromisoformat(hotel["checkin_time"]), tz).isoformat()
             h_end = datetime.combine(check_out, dtime.fromisoformat(hotel["checkout_time"]), tz).isoformat()
-            items = [
-                _item("outbound", out["id"], f"{'Рейс' if out['kind'] == 'flight' else 'Поезд'} туда",
-                      out["depart_at"], out["arrive_at"], out["price_rub"], _segment_details(out)),
-                _item("transfer_in", transfer["transfer_id"], f"Трансфер ({transfer['kind']})", out["arrive_at"],
-                      out["arrive_at"], transfer["price_rub"], {"duration_min": transfer["duration_min"]}),
-                _item("hotel", rate["rate_id"], _hotel_title(hotel), h_start, h_end,
-                      rate["total_rub"], {"hotel_id": hotel["hotel_id"], "stars": hotel["stars"],
-                                          "rating": hotel["rating"], "meal": rate["meal"], "room": rate["room"],
-                                          "cancellation": rate["cancellation"],
-                                          "free_cancel_until": rate.get("free_cancel_until"),
-                                          "to_beach_m": hotel["to_beach_m"], "kids_friendly": hotel["kids_friendly"],
-                                          "checkin_time": hotel["checkin_time"],
-                                          "checkout_time": hotel["checkout_time"],
-                                          **{k: hotel[k] for k in HOTEL_EXTRA if hotel.get(k) is not None}}),
-                _item("transfer_out", transfer["transfer_id"], f"Трансфер ({transfer['kind']})", back["depart_at"],
-                      back["depart_at"], transfer["price_rub"], {"duration_min": transfer["duration_min"]}),
-                _item("return", back["id"], f"{'Рейс' if back['kind'] == 'flight' else 'Поезд'} обратно",
-                      back["depart_at"], back["arrive_at"], back["price_rub"], _segment_details(back)),
-            ]
+            stay = _item("hotel", rate["rate_id"], _hotel_title(hotel), h_start, h_end,
+                         rate["total_rub"], {"hotel_id": hotel["hotel_id"], "stars": hotel["stars"],
+                                             "rating": hotel["rating"], "meal": rate["meal"], "room": rate["room"],
+                                             "cancellation": rate["cancellation"],
+                                             "free_cancel_until": rate.get("free_cancel_until"),
+                                             "to_beach_m": hotel["to_beach_m"], "kids_friendly": hotel["kids_friendly"],
+                                             "checkin_time": hotel["checkin_time"],
+                                             "checkout_time": hotel["checkout_time"],
+                                             **{k: hotel[k] for k in HOTEL_EXTRA if hotel.get(k) is not None}})
+            if out is None:
+                items = [stay]
+            else:
+                transfer = next(t for t in transfers if t["kind"] == ("taxi" if has_kids or hotel["stars"] >= 4
+                                                                      else "shuttle"))
+                items = [
+                    _item("outbound", out["id"], f"{'Рейс' if out['kind'] == 'flight' else 'Поезд'} туда",
+                          out["depart_at"], out["arrive_at"], out["price_rub"], _segment_details(out)),
+                    _item("transfer_in", transfer["transfer_id"], f"Трансфер ({transfer['kind']})", out["arrive_at"],
+                          out["arrive_at"], transfer["price_rub"], {"duration_min": transfer["duration_min"]}),
+                    stay,
+                    _item("transfer_out", transfer["transfer_id"], f"Трансфер ({transfer['kind']})",
+                          back["depart_at"], back["depart_at"], transfer["price_rub"],
+                          {"duration_min": transfer["duration_min"]}),
+                    _item("return", back["id"], f"{'Рейс' if back['kind'] == 'flight' else 'Поезд'} обратно",
+                          back["depart_at"], back["arrive_at"], back["price_rub"], _segment_details(back)),
+                ]
             result = checks.check_bundle(items, has_kids)
             if any(c["status"] == "fail" for c in result):
                 continue
@@ -464,10 +520,15 @@ def _assemble(brief: dict, transport: dict, hotels: list[dict], transfers: list[
     return combos
 
 
+def _road_hours(combo: dict) -> float:
+    return sum(seg["duration_min"] for seg in (combo["out"], combo["back"]) if seg) / 60
+
+
 # Штрафы за неудобства. С детьми ночной прилёт и долгое ожидание заселения — почти всегда плохой выбор.
 CHECK_PENALTY = {"night_arrival": (0.08, 0.3), "arrival_vs_checkin": (0.08, 0.2), "checkout_vs_departure": (0.08, 0.12)}
 NOT_FOR_KIDS_PENALTY = 0.25
 OVER_BUDGET_K = 0.6  # 20 % сверх бюджета — минус 0.12, вдвое дороже — минус 0.6
+MIXED_MODES_PENALTY = 0.15  # туда самолётом, обратно сутки поездом — так не планируют, если поезд не просили
 
 
 def _penalty(combo: dict, brief: dict) -> float:
@@ -476,8 +537,11 @@ def _penalty(combo: dict, brief: dict) -> float:
     penalty = sum(CHECK_PENALTY.get(c["code"], (0.05, 0.05))[sensitive] for c in combo["checks"] if c["status"] == "warn")
     if kids and not combo["hotel"]["kids_friendly"]:
         penalty += NOT_FOR_KIDS_PENALTY
-    if "direct_flight" in interests:
-        penalty += 0.15 * ((combo["out"]["stops"] > 0) + (combo["back"]["stops"] > 0))
+    out, back = combo["out"], combo["back"]
+    if out and back and out["kind"] != back["kind"]:
+        penalty += MIXED_MODES_PENALTY
+    if "direct_flight" in interests and out:
+        penalty += 0.15 * ((out["stops"] > 0) + (back["stops"] > 0))
     if "romantic" in interests and not kids and combo["hotel"]["adults_only"]:
         penalty -= 0.1  # отель только для взрослых — плюс для медового месяца
     budget = brief.get("budget_rub")
@@ -489,8 +553,7 @@ def _penalty(combo: dict, brief: dict) -> float:
 def _score(combo: dict, lo: int, hi: int, brief: dict) -> float:
     w = brief.get("weights") or {}
     price = 1 - (combo["total_rub"] - lo) / max(1, hi - lo)
-    hours = (combo["out"]["duration_min"] + combo["back"]["duration_min"]) / 60
-    travel = max(0.0, 1 - hours / 30)
+    travel = max(0.0, 1 - _road_hours(combo) / 30)
     meal = MEAL_SCORE[combo["rate"]["meal"]] if brief.get("trip_type") == "beach" else 0.5
     cancel = 1.0 if combo["rate"]["cancellation"] == "free" else 0.0
     score = (w.get("price", .35) * price + w.get("travel_time", .2) * travel + w.get("meal", .1) * meal
@@ -524,8 +587,10 @@ def _comfort(combo: dict, brief: dict) -> float:
     hotel, rate = combo["hotel"], combo["rate"]
     # у настоящих отелей из OSM нет оценок гостей — считаем по звёздам и расположению, оценку не выдумываем
     quality = hotel["rating"] / 2 if hotel["rating"] is not None else 3.5 + 2 * _location(hotel, brief)
-    return (hotel["stars"] + quality + MEAL_SCORE[rate["meal"]] * 2 + (rate["cancellation"] == "free")
-            + combo["out"]["baggage"] - 4 * _penalty(dict(combo, total_rub=0), brief))  # бюджет тут не штрафуем
+    baggage = combo["out"]["baggage"] if combo["out"] else 1
+    # комфорт — это и дорога: сутки в поезде обратно не делают вариант «комфортным», даже с пятью звёздами
+    return (hotel["stars"] + quality + MEAL_SCORE[rate["meal"]] * 2 + (rate["cancellation"] == "free") + baggage
+            - _road_hours(combo) / 8 - 4 * _penalty(dict(combo, total_rub=0), brief))  # бюджет тут не штрафуем
 
 
 def _prefer(pool: list[dict], *filters) -> list[dict]:
@@ -602,8 +667,8 @@ def _bundle_facts(label: str, combo: dict, brief: dict) -> dict:
         "название": LABEL_TITLES[label],
         "цена_всего_руб": combo["total_rub"],
         "сверх_бюджета_руб": max(0, combo["total_rub"] - budget) if budget else 0,
-        "туда": _segment_facts(combo["out"]),
-        "обратно": _segment_facts(combo["back"]),
+        "туда": _segment_facts(combo["out"]) if combo["out"] else "добираются сами",
+        "обратно": _segment_facts(combo["back"]) if combo["back"] else "добираются сами",
         "отель": {"название": hotel["name"], "звёзд": hotel["stars"] or "не указаны",
                   "оценка_гостей": hotel["rating"] if hotel["rating"] is not None else "нет данных",
                   "питание": MEAL_NAMES[rate["meal"]], "номер": rate["room"], "до_пляжа_м": hotel["to_beach_m"],
@@ -636,14 +701,14 @@ def _explain(label: str, combo: dict, brief: dict) -> dict:
                    else "Отель для семей с детьми")
     if "romantic" in (brief.get("interests") or []) and hotel["adults_only"]:
         why.append("Отель только для взрослых — тихо и романтично")
-    if out["stops"] == 0 and 7 <= datetime.fromisoformat(out["depart_at"]).hour <= 20:
+    if out and out["stops"] == 0 and 7 <= datetime.fromisoformat(out["depart_at"]).hour <= 20:
         why.append("Прямой дневной рейс")
     if rate["cancellation"] == "free":
         why.append("Бесплатная отмена")
     tradeoffs = []
     if rate["cancellation"] == "non_refundable":
         tradeoffs.append("Невозвратный тариф — дешевле, но деньги не вернуть")
-    if not out["baggage"]:
+    if out and not out["baggage"]:
         tradeoffs.append("Тариф без багажа")
     if hotel["to_beach_m"] and hotel["to_beach_m"] > 500:
         tradeoffs.append("Далеко от пляжа")
@@ -653,8 +718,12 @@ def _explain(label: str, combo: dict, brief: dict) -> dict:
         tradeoffs.append("Простой отель")
     elif hotel.get("kind") in ("guest_house", "hostel"):
         tradeoffs.append("Гостевой дом — проще отеля, обычно без питания")
-    if out["stops"]:
+    if out and out["stops"]:
         tradeoffs.append(f"Пересадка, ожидание {out.get('layover_min', 0) // 60} ч")
+    back = combo["back"]
+    if out and back and out["kind"] != back["kind"]:
+        tradeoffs.append(f"Обратно {'поездом' if back['kind'] == 'train' else 'самолётом'} — "
+                         f"{back['duration_min'] // 60} ч в пути")
     if brief.get("children_ages") and not hotel["kids_friendly"]:
         tradeoffs.append("Отель не ориентирован на детей")
     risks = [c["message"] for c in combo["checks"] if c["status"] == "warn"]
@@ -682,21 +751,83 @@ def _shortlist(hotels: list[dict], brief: dict) -> list[dict]:
     return list(picked.values())
 
 
+async def _combos_for(tools: Tools, brief: dict, day: str, node: str = "options") -> list[dict]:
+    """Все состыкованные пакеты на дату заезда day: рейсы, отели, трансферы из MCP → сборка и проверки."""
+    b = dict(brief, date_from=day)
+    label = "" if day == brief["date_from"] else f" на {date.fromisoformat(day):%d.%m}"
+    transport, transfers = {"outbound": [], "return": []}, []
+    if not _hotel_only(b):  # «доберёмся сами» — дорогу и трансферы не ищем
+        transport = await tools.call(node, "search_transport", "рейсы и поезда" + label, origin_id=b["origin_city"],
+                                     destination_id=b["destination_id"], date_out=day, nights=b["nights"],
+                                     adults=b["adults"], children=len(b["children_ages"]))
+        transfers = await tools.call(node, "search_transfers", "трансферы", destination_id=b["destination_id"])
+    hotels = await tools.call(node, "search_hotels", "отели" + label, destination_id=b["destination_id"],
+                              check_in=day, nights=b["nights"], adults=b["adults"],
+                              children_ages=b["children_ages"], pets=b.get("pets", False))
+    return _assemble(b, transport, _shortlist(hotels, b), transfers)
+
+
+FIT_SHIFTS = (1, -1, 2, -2, 3, -3)  # насколько агент сам двигает даты, чтобы уложиться в бюджет
+
+
+def _road_rub(combo: dict) -> int:
+    return sum(i["price_rub"] for i in combo["items"] if i["kind"] != "hotel")
+
+
+async def _fit_budget(tools: Tools, brief: dict, picks: dict) -> dict | None:
+    """«Оптимальный» дороже бюджета → агент сам перебирает соседние даты (рейсы и тарифы отелей на них)
+    и ищет дату, где «Оптимальный» укладывается. Ближайший сдвиг важнее, при равном — лучшая оценка."""
+    budget, start = brief["budget_rub"], date.fromisoformat(brief["date_from"])
+    found = []
+    for shift in FIT_SHIFTS:
+        day = start + timedelta(days=shift)
+        if day < date.today() + timedelta(days=3) or day.month != start.month:
+            continue  # «в ноябре» должно остаться ноябрём
+        combos = await _combos_for(tools, brief, day.isoformat(), node="budget_fit")
+        if not combos:
+            continue
+        shifted = dict(brief, date_from=day.isoformat())
+        alt = pick_bundles(combos, shifted)
+        if alt["balanced"]["total_rub"] <= budget:
+            found.append((abs(shift), -alt["balanced"]["score"], shift, day, alt))
+    if not found:
+        return None
+    _, _, shift, day, alt = min(found, key=lambda f: f[:2])
+    old, new = picks["balanced"], alt["balanced"]
+    parts = []
+    for name, before, after in (("дорога", _road_rub(old), _road_rub(new)),
+                                ("отель", old["rate"]["total_rub"], new["rate"]["total_rub"])):
+        if after != before:
+            parts.append(f"{name} {'−' if after < before else '+'}{abs(after - before):,} ₽".replace(",", " "))
+    return {"shift": shift, "day": day, "picks": alt, "old": old["total_rub"], "new": new["total_rub"],
+            "parts": ", ".join(parts), "tried": len(FIT_SHIFTS)}
+
+
+def _rub(n: int) -> str:
+    return f"{n:,} ₽".replace(",", " ")
+
+
+def _days(n: int) -> str:
+    return f"{n} {'день' if n == 1 else 'дня' if n < 5 else 'дней'}"
+
+
 async def options(gs: GraphState) -> GraphState:
     st = gs["state"]
     brief = st["brief"]
     dest_id = brief["destination_id"]
+    notes: list[dict] = []
     async with Tools(gs["trace"]) as tools:
-        transport = await tools.call("options", "search_transport", "рейсы и поезда", origin_id=brief["origin_city"],
-                                     destination_id=dest_id, date_out=brief["date_from"], nights=brief["nights"],
-                                     adults=brief["adults"], children=len(brief["children_ages"]))
-        hotels = await tools.call("options", "search_hotels", "отели", destination_id=dest_id,
-                                  check_in=brief["date_from"], nights=brief["nights"], adults=brief["adults"],
-                                  children_ages=brief["children_ages"], pets=brief.get("pets", False))
-        transfers = await tools.call("options", "search_transfers", "трансферы", destination_id=dest_id)
+        combos = await _combos_for(tools, brief, brief["date_from"])
+        started = time.perf_counter()
+        picks = pick_bundles(combos, brief) if combos else None
+        fit = None
+        if picks and brief.get("budget_rub") and picks["balanced"]["total_rub"] > brief["budget_rub"]:
+            fit = await _fit_budget(tools, brief, picks)
+            _step(gs, "budget_fit", f"«Оптимальный» дороже бюджета — проверил соседние даты: "
+                                    + (f"на {fit['day']:%d.%m} укладывается ({_rub(fit['new'])})" if fit
+                                       else "в бюджет не укладывается"), started)
 
     started = time.perf_counter()
-    combos = _assemble(brief, transport, _shortlist(hotels, brief), transfers)
     previous = {b["label"]: b for b in st.get("bundles", [])}
     if not combos:
         st["bundles"], st["stage"] = [], "options"
@@ -704,7 +835,21 @@ async def options(gs: GraphState) -> GraphState:
                                        "Попробуйте сдвинуть даты или выбрать другое направление.", "blocks": []})
         return gs
 
-    picks = pick_bundles(combos, brief)
+    if fit and "date_from" in brief["assumptions"]:
+        # дату агент выбрал сам — двигает её сам и говорит об этом
+        brief["date_from"], picks = fit["day"].isoformat(), fit["picks"]
+        notes.append({"type": "notice", "level": "info",
+                      "text": f"Сдвинул вылет на {fit['day']:%d.%m}: так «Оптимальный» укладывается в бюджет — "
+                              f"{_rub(fit['new'])} вместо {_rub(fit['old'])}"
+                              + (f" ({fit['parts']})" if fit["parts"] else "") + "."})
+    elif fit:
+        # дату назвал пользователь — не трогаем, только предлагаем
+        later = "позже" if fit["shift"] > 0 else "раньше"
+        notes.append({"type": "notice", "level": "info",
+                      "text": f"Если поехать на {_days(abs(fit['shift']))} {later} ({fit['day']:%d.%m}), «Оптимальный» "
+                              f"уложится в бюджет: {_rub(fit['new'])} вместо {_rub(fit['old'])}"
+                              + (f" ({fit['parts']})" if fit["parts"] else "")
+                              + f". Напишите «на {_days(abs(fit['shift']))} {later}» — пересоберу."})
     _step(gs, "options", f"собрано {len(combos)} состыкованных пакетов, выбрано 3", started)
     city = next((d["city"] for d in st["destinations"] if d["destination_id"] == dest_id), dest_id)
     ex = await explain(_trip_facts(brief, city), {k: _bundle_facts(k, c, brief) for k, c in picks.items()},
@@ -718,7 +863,7 @@ async def options(gs: GraphState) -> GraphState:
                         "title": LABEL_TITLES[label], "total_rub": c["total_rub"], "score": c["score"],
                         "items": c["items"], "checks": c["checks"], "explanation": ex.explanations[label]})
 
-    blocks: list[dict] = [_brief_chips(brief)]
+    blocks: list[dict] = [_brief_chips(brief), *notes]
     if gs["replan"] and previous:
         changes = []
         for b in bundles:
@@ -731,6 +876,7 @@ async def options(gs: GraphState) -> GraphState:
     blocks.append({"type": "bundle_comparison", "items": bundles})
     st["bundles"], st["stage"], st["selected_bundle_id"] = bundles, "options", None
     text = (f"Пересобрал варианты, направление то же — {city}." if gs["replan"]
+            else f"{city}: подобрал три отеля на ваши даты, дорогу вы берёте на себя." if _hotel_only(brief)
             else f"{city}: собрал три варианта, дорога, трансфер и отель уже состыкованы.")
     if ex.summary:
         text += f" {ex.summary}"
@@ -762,7 +908,20 @@ async def picked(gs: GraphState) -> GraphState:
 
 
 async def answer_question(gs: GraphState) -> GraphState:
-    text, trace = await answer(gs["question"] or "", gs["state"])
+    st, question = gs["state"], gs["question"] or ""
+    brief = st["brief"]
+    if st.get("bundles") and contrast.asks_why_not(question):
+        started = time.perf_counter()
+        async with Tools(gs["trace"]) as tools:
+            hotels = await tools.call("answer", "search_hotels", "все отели направления — сравнить с выбранным",
+                                      destination_id=brief["destination_id"], check_in=brief["date_from"],
+                                      nights=brief["nights"], adults=brief["adults"],
+                                      children_ages=brief["children_ages"], pets=brief.get("pets", False))
+        if text := contrast.why_not(question, st["bundles"], hotels, brief.get("trip_type") == "mountains"):
+            _step(gs, "answer", "сравнил названный отель с «Оптимальным» по данным", started)
+            gs["messages"].append({"text": text, "blocks": []})
+            return gs
+    text, trace = await answer(question, st)
     gs["trace"].append(trace)
     gs["messages"].append({"text": text, "blocks": []})
     return gs
