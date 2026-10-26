@@ -3,5 +3,6 @@ uvicorn==0.54.0
 pydantic==2.14.1
 langgraph==1.2.17
 langchain-gigachat==0.5.1
+langchain-openai==1.7.2
 fastmcp==4.0.7
 tzdata==2025.2

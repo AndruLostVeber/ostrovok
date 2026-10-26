@@ -12,7 +12,7 @@ const TRIP_TYPES: { id: TripType; label: string }[] = [
   { id: "beach", label: "Пляж" }, { id: "city", label: "Город" }, { id: "mountains", label: "Горы" }, { id: "any", label: "Любой" },
 ];
 const EDITABLE: (keyof TripBrief)[] = ["origin_city", "month", "date_from", "nights", "adults", "children_ages", "pets",
-  "budget_rub", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "weights", "interests",
+  "budget_rub", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "weights", "interests", "transport",
   "excluded_destinations"];
 // подписи пожеланий — тот же словарь, что в ml/agent/hints.py
 const INTEREST_NAMES: Record<string, string> = {
@@ -45,7 +45,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
   return (
     <form className="brief" onSubmit={(e) => { e.preventDefault(); if (dirty) onApply(patch); }}>
       <Field label="Откуда" assumed={assumed("origin_city")}>
-        <select value={draft.origin_city ?? ""} onChange={(e) => set("origin_city", e.target.value || null)}>
+        <select disabled={draft.transport === "none"} value={draft.origin_city ?? ""} onChange={(e) => set("origin_city", e.target.value || null)}>
           <option value="">—</option>
           {ORIGINS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
@@ -121,6 +121,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
         <div className="toggles">
           <label className="toggle"><input type="checkbox" checked={draft.pets} onChange={(e) => set("pets", e.target.checked)} /> С питомцем</label>
           <label className="toggle"><input type="checkbox" checked={!!draft.visa_free_only} onChange={(e) => set("visa_free_only", e.target.checked)} /> Без визы</label>
+          <label className="toggle"><input type="checkbox" checked={draft.transport === "none"} onChange={(e) => set("transport", e.target.checked ? "none" : "included")} /> Только отель, дорога своя</label>
         </div>
       </div>
 

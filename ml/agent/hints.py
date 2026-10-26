@@ -124,9 +124,10 @@ def destination_score(item: dict, brief: dict) -> float:
         score -= 1.0
     if brief.get("children_ages") and "family" in tags:
         score += 0.5
-    if sensitive(brief):
-        score -= item["travel"]["hours"] / 20
-    if "direct_flight" in interests and item["travel"]["stops"]:
+    travel = item.get("travel")  # None — только отель, дорогу не ищем
+    if sensitive(brief) and travel:
+        score -= travel["hours"] / 20
+    if "direct_flight" in interests and travel and travel["stops"]:
         score -= 1.0
     return score
 

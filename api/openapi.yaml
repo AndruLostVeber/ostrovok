@@ -638,6 +638,13 @@ components:
           description: "id направлений, которые пользователь попросил не предлагать («давай другую страну», «только не Египет»)"
           items: { type: string }
         destination_id: { type: [string, "null"] }
+        wanted_destination:
+          type: [string, "null"]
+          description: "Место, которое назвал пользователь («в Сочи»): держится, пока агент уточняет даты и состав, затем выбирается"
+        transport:
+          type: string
+          enum: [included, none]
+          description: "none — «только отель, доберёмся сами»: дорогу не ищем, город вылета не спрашиваем"
         assumptions: { type: array, items: { type: string }, description: "Слоты, заполненные по умолчанию" }
         missing: { type: array, items: { type: string }, description: "Обязательные слоты без значения" }
 

@@ -12,12 +12,34 @@ MONTH_TITLES = ["", "Январь", "Февраль", "Март", "Апрель"
                 "Октябрь", "Ноябрь", "Декабрь"]
 MONTH_NAMES = ["", "январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре",
                "октябре", "ноябре", "декабре"]
-ORIGINS = {
-    "москв": "MOW", "питер": "LED", "петербург": "LED", "спб": "LED", "екатеринбург": "SVX",
-    "казан": "KZN", "новосибирск": "OVB",
-}
-ORIGIN_NAMES = {"MOW": "Москва", "LED": "Санкт-Петербург", "SVX": "Екатеринбург", "KZN": "Казань",
-                "OVB": "Новосибирск"}
+# города вылета — российские города с действующим международным аэропортом (южные, закрытые с 2022 года, не берём).
+# Код — IATA города, основа — регулярка начала слова в любом падеже («из Самары», «Нижний Новгород»).
+# Координаты и часовые пояса — в data/seed/origins.json у MCP; тест сверяет, что списки совпадают.
+ORIGIN_TABLE = [
+    ("MOW", "Москва", r"москв"), ("LED", "Санкт-Петербург", r"санкт|питер|петербург|спб"),
+    ("ABA", "Абакан", r"абакан"), ("ARH", "Архангельск", r"архангельск"), ("ASF", "Астрахань", r"астрахан"),
+    ("BAX", "Барнаул", r"барнаул"), ("BQS", "Благовещенск", r"благовещенск"), ("VVO", "Владивосток", r"владивосток"),
+    ("OGZ", "Владикавказ", r"владикавказ"), ("VOG", "Волгоград", r"волгоград"), ("GRV", "Грозный", r"грозн"),
+    ("SVX", "Екатеринбург", r"екатеринбург|екб"), ("IJK", "Ижевск", r"ижевск"), ("IKT", "Иркутск", r"иркутск"),
+    ("KZN", "Казань", r"казан"), ("KGD", "Калининград", r"калининград"), ("KEJ", "Кемерово", r"кемеров"),
+    ("KJA", "Красноярск", r"красноярск"), ("GDX", "Магадан", r"магадан"), ("MQF", "Магнитогорск", r"магнитогорск"),
+    ("MCX", "Махачкала", r"махачкал"), ("MRV", "Минеральные Воды", r"минеральн\w*\s+вод|минвод"),
+    ("MMK", "Мурманск", r"мурманск"), ("NBC", "Набережные Челны", r"набережн\w*\s+челн|нижнекамск"),
+    ("NAL", "Нальчик", r"нальчик"), ("NJC", "Нижневартовск", r"нижневартовск"),
+    ("GOJ", "Нижний Новгород", r"нижн\w*\s+новгород"), ("NOZ", "Новокузнецк", r"новокузнецк"),
+    ("OVB", "Новосибирск", r"новосибирск"), ("OMS", "Омск", r"омск"), ("REN", "Оренбург", r"оренбург"),
+    ("PEE", "Пермь", r"перм"), ("PES", "Петрозаводск", r"петрозаводск"),
+    ("PKC", "Петропавловск-Камчатский", r"петропавловск|камчат"), ("KUF", "Самара", r"самар"),
+    ("GSV", "Саратов", r"саратов"), ("AER", "Сочи", r"сочи"), ("STW", "Ставрополь", r"ставропол"),
+    ("SGC", "Сургут", r"сургут"), ("TOF", "Томск", r"томск"), ("TJM", "Тюмень", r"тюмен"),
+    ("UUD", "Улан-Удэ", r"улан"), ("ULV", "Ульяновск", r"ульяновск"), ("UFA", "Уфа", r"уф[аыеу]\b"),
+    ("KHV", "Хабаровск", r"хабаровск"), ("HMA", "Ханты-Мансийск", r"ханты"), ("CSY", "Чебоксары", r"чебоксар"),
+    ("CEK", "Челябинск", r"челябинск"), ("HTA", "Чита", r"чит[аыеу]\b"),
+    ("UUS", "Южно-Сахалинск", r"южно|сахалин"), ("YKS", "Якутск", r"якутск"), ("IAR", "Ярославль", r"ярославл"),
+]
+ORIGINS = {stem: code for code, _, stem in ORIGIN_TABLE}
+ORIGIN_NAMES = {code: name for code, name, _ in ORIGIN_TABLE}
+POPULAR_ORIGINS = ["MOW", "LED", "SVX", "KZN", "OVB", "AER"]  # варианты на карточке вопроса, остальные — текстом
 WORD_NUM = {"один": 1, "одну": 1, "два": 2, "две": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6,
             "семь": 7, "десять": 10}
 REQUIRED = ["origin_city", "month", "nights"]
@@ -25,6 +47,12 @@ REQUIRED = ["origin_city", "month", "nights"]
 
 def _num(token: str) -> int | None:
     return int(token) if token.isdigit() else WORD_NUM.get(token)
+
+
+def origin_code(name: str) -> str | None:
+    """Название города в любом падеже («Самары», «Нижний Новгород») → код города вылета или None."""
+    t = name.lower().replace("ё", "е").strip()
+    return next((code for stem, code in ORIGINS.items() if re.match(rf"(?:{stem})", t)), None)
 
 
 def parse_text(text: str) -> dict:
@@ -37,7 +65,7 @@ def parse_text(text: str) -> dict:
             patch["month"] = month
             break
     for stem, code in ORIGINS.items():
-        if re.search(rf"\bиз\s+{stem}", t) or re.fullmatch(rf"\s*{stem}\w*\s*", t):
+        if re.search(rf"\bиз\s+(?:{stem})", t) or re.fullmatch(rf"\s*(?:{stem})[\w-]*\s*", t):
             patch["origin_city"] = code
             break
 
@@ -85,7 +113,51 @@ def parse_text(text: str) -> dict:
         patch["max_travel_hours"] = int(m.group(1))
     if "без виз" in t:
         patch["visa_free_only"] = True
+    if HOTEL_ONLY.search(t):
+        patch["transport"] = "none"
+    patch.update(parse_dates(t))
     return patch
+
+
+# «только отель», «доберёмся сами», «без перелёта» — дорогу не ищем
+HOTEL_ONLY = re.compile(r"только\s+(?:отел|гостиниц|жиль|прожива)|доберемся\s+сам|добираемся\s+сам|приедем\s+сам|"
+                        r"на\s+(?:своей\s+)?машин|без\s+(?:перелет|билет|дорог)|билеты\s+(?:уже\s+)?есть|"
+                        r"нужн\w*\s+(?:только\s+)?(?:отель|гостиниц)\b(?!.*(?:перел|рейс|билет))")
+_MONTH_RE = "|".join(sorted(MONTHS, key=len, reverse=True))
+_RANGES = [re.compile(rf"\bс\s+(\d{{1,2}})(?:\s+({_MONTH_RE})\w*)?\s+(?:по|до)\s+(\d{{1,2}})\s+({_MONTH_RE})"),
+           re.compile(rf"\b(\d{{1,2}})(?:\s+({_MONTH_RE})\w*)?\s*[-–—]\s*(\d{{1,2}})\s+({_MONTH_RE})")]
+
+
+def _future(day: int, month: int, today: date) -> date | None:
+    for year in (today.year, today.year + 1):
+        try:
+            d = date(year, month, day)
+        except ValueError:
+            return None
+        if d >= today:
+            return d
+    return None
+
+
+def parse_dates(t: str, today: date | None = None) -> dict:
+    """«с 10 по 17 августа», «10–17 августа», «с 28 декабря по 8 января» → дата заезда, ночи и месяц."""
+    today = today or date.today()
+    m = next((m for r in _RANGES if (m := r.search(t))), None)
+    if not m:
+        return {}
+    end_month = MONTHS[m.group(4)]
+    start_month = MONTHS[m.group(2)] if m.group(2) else end_month
+    start = _future(int(m.group(1)), start_month, today)
+    if start is None:
+        return {}
+    try:
+        end = date(start.year + (end_month < start_month), end_month, int(m.group(3)))
+    except ValueError:
+        return {}
+    nights = (end - start).days
+    if not 1 <= nights <= 30:
+        return {}
+    return {"date_from": start.isoformat(), "nights": nights, "month": start.month}
 
 
 def parse_shift(text: str) -> dict:
@@ -95,9 +167,15 @@ def parse_shift(text: str) -> dict:
     if m := re.search(r"на\s+(\d+|\w+)\s+(?:дн\w*|день)\s+(позже|раньше)", t):
         if n := _num(m.group(1)):
             out["days"] = n if m.group(2) == "позже" else -n
-    if re.search(r"бюджет\w*\s+(?:по)?(?:меньше|ниже)|(?:по)?меньше\s+бюджет|подешевле|дешевле", t):
+    if re.search(r"бюджет\w*\s+(?:по)?(?:меньше|ниже)|(?:по)?меньше\s+бюджет", t):
         out["budget_k"] = 0.8
     return out
+
+
+def parse_cheaper(text: str) -> bool:
+    """«а можно подешевле?» — просьба сдвинуть цену вниз, а не выбор самого дешёвого варианта."""
+    t = text.lower().replace("ё", "е")
+    return bool(re.search(r"подешевле|дешевле|бюджетнее|не так дорог|слишком дорог|сэкономить", t))
 
 
 def parse_redirect(text: str) -> dict:
@@ -121,17 +199,22 @@ def parse_redirect(text: str) -> dict:
 
 
 PICK_VERBS = r"брон|оформ|бери|берём|берем|возьм|выбира|покупа|давай|хочу|оплач"
-PICKS = [("cheapest", r"(?:сам\w*|подешевле)\s+(?:дешев|выгодн|бюджетн)|самый дешёвый|подешевле"),
+# «подешевле» и «подороже» — сдвиг цены (parse_cheaper), а не выбор варианта
+PICKS = [("cheapest", r"сам\w*\s+(?:дешев|выгодн|бюджетн)"),
          ("balanced", r"оптимальн|сбалансир"),
-         ("comfort", r"комфортн\w*\s+вариант|сам\w*\s+комфортн|\bкомфортн(?:ый|ое|ую)\b|подороже|премиум")]
+         ("comfort", r"комфортн\w*\s+вариант|сам\w*\s+комфортн|\bкомфортн(?:ый|ое|ую)\b|премиум")]
 QUESTION_START = (r"^(?:а\s+)?(?:там|есть ли|можно ли|сколько|какая|какой|какие|какое|нужна ли|нужен ли|нужно ли|"
                   r"будет ли|правда ли|насколько|далеко ли|почему|а что с|что с)\b")
+
+
+def has_pick_verb(text: str) -> bool:
+    return bool(re.search(PICK_VERBS, text.lower().replace("ё", "е")))
 
 
 def parse_pick(text: str) -> str | None:
     """«сразу бронируй самое дешёвое» → cheapest. Нужен глагол выбора, иначе «комфортно с детьми» — не выбор."""
     t = text.lower().replace("ё", "е")
-    if not re.search(PICK_VERBS, t):
+    if not has_pick_verb(t):
         return None
     return next((label for label, pattern in PICKS if re.search(pattern.replace("ё", "е"), t)), None)
 
@@ -142,13 +225,16 @@ def is_question(text: str) -> bool:
 
 
 def default_date_from(month: int, today: date | None = None) -> str:
-    """Вторая суббота месяца в ближайшем будущем."""
+    """Вторая суббота месяца в ближайшем будущем: «в октябре» в начале октября — этот октябрь, в конце — следующий."""
     today = today or date.today()
-    year = today.year if month > today.month else today.year + 1
-    first = date(year, month, 1)
-    first_sat = first + timedelta(days=(5 - first.weekday()) % 7)
-    return (first_sat + timedelta(days=7)).isoformat()
+    for year in (today.year, today.year + 1):
+        first = date(year, month, 1)
+        second_sat = first + timedelta(days=(5 - first.weekday()) % 7 + 7)
+        if second_sat >= today + timedelta(days=3):  # пара дней на сборы
+            return second_sat.isoformat()
+    return second_sat.isoformat()
 
 
 def missing_slots(brief: dict) -> list[str]:
-    return [slot for slot in REQUIRED if not brief.get(slot)]
+    hotel_only = brief.get("transport") == "none"  # без дороги город вылета не нужен
+    return [slot for slot in REQUIRED if not brief.get(slot) and not (hotel_only and slot == "origin_city")]

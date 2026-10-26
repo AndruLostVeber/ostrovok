@@ -46,6 +46,10 @@ def verify_bundle(bundle: dict, nights: int) -> list[str]:
     """Независимая от агента проверка состыковок: даты и порядок событий."""
     items = {i["kind"]: i for i in bundle["items"]}
     out, hotel, back = items.get("outbound"), items.get("hotel"), items.get("return")
+    if hotel and not out and not back:  # «только отель»: стыковать нечего, проверяем ночи
+        nights_ok = (datetime.fromisoformat(hotel["end_at"]).date()
+                     - datetime.fromisoformat(hotel["start_at"]).date()).days == nights
+        return [] if nights_ok else ["число ночей не совпадает с запросом"]
     if not (out and hotel and back):
         return ["нет дороги или отеля"]
     arrive, depart = datetime.fromisoformat(out["end_at"]), datetime.fromisoformat(back["start_at"])
@@ -74,7 +78,7 @@ def filter_violations(cards: list[dict], brief: dict) -> list[str]:
                 out.append(f"{name}: вода {cl['sea_c']} ниже порога")
             if cl["air_max_c"] < (brief.get("min_air_c") or -99):
                 out.append(f"{name}: воздух {cl['air_max_c']} ниже порога")
-        if brief.get("max_travel_hours") and c["travel"]["hours"] > brief["max_travel_hours"]:
+        if brief.get("max_travel_hours") and c["travel"] and c["travel"]["hours"] > brief["max_travel_hours"]:
             out.append(f"{name}: дорога {c['travel']['hours']} ч дольше лимита")
         if brief.get("visa_free_only") and c["visa"]["regime"] not in VISA_FREE:
             out.append(f"{name}: нужна виза")
@@ -210,7 +214,8 @@ async def run_case(case: dict) -> dict:
                     replanned = True
                     before = json.loads(json.dumps(s.state["brief"]))
                     resp = await s.send({"kind": "message", "text": case["replan"]})
-                    r["replan"] = check_replan(before, s.state["brief"], resp, case["expect_after_replan"])
+                    r["replan"] = check_replan(before, s.state["brief"], resp, case["expect_after_replan"],
+                                               s.state["stage"], balanced["total_rub"])
                     if not blocks_of(resp, "bundle_comparison") and s.state["bundles"]:
                         # пересборка не удалась — пользователь берёт из прежних вариантов, как сделал бы человек
                         resp = {"messages": [{"blocks": [{"type": "bundle_comparison", "items": s.state["bundles"]}]}]}
@@ -286,8 +291,13 @@ def check_redirect(state: dict, resp: dict, expect: dict) -> dict:
     return {"ok": not problems, "problems": problems}
 
 
-def check_replan(before: dict, after: dict, resp: dict, expect: dict) -> dict:
+def check_replan(before: dict, after: dict, resp: dict, expect: dict, stage: str = "", shown: int = 0) -> dict:
     problems = []
+    if expect.get("cheaper"):  # «а можно подешевле?» — потолок ниже показанного «Оптимального», а не бронь
+        if stage == "cart":
+            problems.append("положил вариант в корзину без просьбы")
+        if not (after.get("budget_rub") or 10**9) < shown:
+            problems.append(f"потолок {after.get('budget_rub')} не ниже показанного {shown}")
     if after.get("destination_id") != before.get("destination_id"):
         problems.append("направление сменилось")
     if not blocks_of(resp, "plan_diff") and not blocks_of(resp, "bundle_comparison"):

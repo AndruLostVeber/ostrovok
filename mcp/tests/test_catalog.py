@@ -17,6 +17,24 @@ def test_beach_in_november_needs_warm_sea_and_air():
         assert d["climate"]["sea_c"] >= 24 and d["climate"]["air_max_c"] >= 25
 
 
+def test_every_origin_flies_and_neighbours_are_skipped():
+    for origin_id in catalog.origins():
+        found = catalog.search_destinations(2, origin_id, "mountains", limit=40)
+        assert found["items"], origin_id  # часовой пояс и координаты города вылета в порядке
+    from_sochi = {d["destination_id"] for d in catalog.search_destinations(2, "AER", "mountains", limit=40)["items"]}
+    assert "KRP" not in from_sochi and "KRP" in {
+        d["destination_id"] for d in catalog.search_destinations(2, "KUF", "mountains", limit=40)["items"]}
+
+
+def test_hotel_only_search_has_no_road():
+    found = catalog.search_destinations(7, None, "beach", nights=7, limit=40)
+    sochi = next(d for d in found["items"] if d["destination_id"] == "AER")
+    assert sochi["travel"] is None and "sochi" in sochi["aliases"]
+    stay = min(r["total_rub"] for h in catalog.search_hotels("AER", catalog._default_day(7).isoformat(), 7, 2)
+               for r in h["rates"])
+    assert sochi["est_total_rub"] == stay  # «от» — только проживание
+
+
 def test_thresholds_are_adjustable():
     strict = catalog.search_destinations(11, "MOW", "beach", limit=40)
     loose = catalog.search_destinations(11, "MOW", "beach", min_sea_c=22, min_air_c=20, limit=40)

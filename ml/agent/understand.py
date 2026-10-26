@@ -18,7 +18,7 @@ from agent import hints, llm, rules
 
 log = logging.getLogger("agent.understand")
 BRIEF_KEYS = ["origin_city", "month", "date_from", "nights", "adults", "children_ages", "pets", "budget_rub",
-              "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "interests"]
+              "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "interests", "transport"]
 # бюджет «словами» на неделю: взрослый / ребёнок
 BUDGET_PER_WEEK = {"low": (65000, 35000), "mid": (120000, 60000)}
 
@@ -30,10 +30,12 @@ PROMPT = """Ты — модуль разбора запросов ассисте
 
 Правила:
 - Включай только поля, которые это сообщение задаёт или меняет. Остальное не пиши. Если ничего нет — верни {{}}.
-- origin_city — код города вылета: MOW Москва, LED Санкт-Петербург, SVX Екатеринбург, KZN Казань, OVB Новосибирск. Другой город вылета — origin_other с его названием.
+- origin_city — IATA-код российского города вылета с международным аэропортом: MOW Москва, LED Санкт-Петербург, SVX Екатеринбург, KZN Казань, OVB Новосибирск, AER Сочи, KUF Самара, GOJ Нижний Новгород, VVO Владивосток и другие. Не уверен в коде или город без аэропорта — origin_other с его названием.
 - month — номер месяца 1–12. date_from — дата вылета ГГГГ-ММ-ДД, только если названа дата или сдвиг: «на два дня позже» — прибавь 2 дня к известной date_from. Год — ближайший будущий.
 - Праздники: «Новый год», «новогодние» — month 12 и date_from 28 декабря; «майские» — month 5 и date_from 1 мая; «8 Марта» — month 3.
+- Диапазон дат «с 10 по 17 августа» или «10–17 августа» — date_from первой датой и nights разницей дат (здесь 7). Даты только будущие.
 - nights — число ночей: «неделя» = 7, «выходные» = 2, «10 дней» = 9.
+- transport — "none", если нужна только гостиница, без дороги («только отель», «доберёмся сами», «билеты уже есть», «на машине»).
 - adults — взрослых. children_ages — возрасты детей списком; возраст не назван — 7.
 - pets — едет питомец (true).
 - budget_rub — бюджет на всю поездку на всех, если назван числом: «150 тысяч» = 150000. «Бюджет меньше» — текущий минус 20%.
@@ -83,8 +85,25 @@ class Understood(BaseModel):
     change_destination: Literal["country", "place"] | None = None
     exclude: list[str] | None = None
     interests: list[str] | None = None
+    transport: Literal["included", "none"] | None = None
     pick: Literal["cheapest", "balanced", "comfort"] | None = None
     question: bool | None = None
+
+    @field_validator("transport", mode="before")
+    @classmethod
+    def known_transport(cls, v):
+        return v if v in ("included", "none") else None  # «train», «car» — не режим «только отель»
+
+    @field_validator("date_from")
+    @classmethod
+    def not_in_past(cls, v: date | None) -> date | None:
+        # модель ставит текущий год: «10 августа» в октябре — это следующий август
+        if v is not None and v < date.today():
+            try:
+                return v.replace(year=v.year + 1)
+            except ValueError:  # 29 февраля
+                return v.replace(year=v.year + 1, day=28)
+        return v
 
     @field_validator("interests")
     @classmethod
@@ -99,7 +118,9 @@ class Understood(BaseModel):
     @field_validator("origin_city")
     @classmethod
     def known_origin(cls, v: str | None) -> str | None:
-        return v.upper() if v and v.upper() in rules.ORIGIN_NAMES else None
+        if not v:
+            return None
+        return v.upper() if v.upper() in rules.ORIGIN_NAMES else rules.origin_code(v)  # модель могла дать название
 
     @field_validator("children_ages")
     @classmethod
@@ -117,11 +138,12 @@ class Result:
     exclude: list[str] = field(default_factory=list)
     pick: str | None = None                           # «сразу бронируй самое дешёвое» → cheapest
     question: bool = False                            # вопрос о вариантах, а не новые условия
+    cheaper: bool = False                             # «а можно подешевле?» — сдвинуть цену вниз
     trace: dict = field(default_factory=dict)
 
 
 async def _ask_llm(text: str, brief: dict, history: list[dict]) -> Understood:
-    known = {k: brief.get(k) for k in BRIEF_KEYS if brief.get(k) not in (None, [], False)}
+    known = {k: brief.get(k) for k in BRIEF_KEYS if brief.get(k) not in (None, [], False, "included")}
     lines = "\n".join(f"{'Пользователь' if h['role'] == 'user' else 'Агент'}: {h['text'][:200]}" for h in history[-4:])
     system = PROMPT.format(today=date.today().isoformat(), brief=json.dumps(known, ensure_ascii=False),
                            history=lines or "—")
@@ -174,8 +196,18 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
             if extra := hints.from_text(text):
                 u.interests = hints.clean([*(u.interests or []), *extra])
             # месяц, названный словом, правила находят надёжно; модель иногда его теряет («в Казань ... в ноябре»)
-            if u.month is None and u.date_from is None and (month := rules.parse_text(text).get("month")):
+            by_rules = rules.parse_text(text)
+            if u.month is None and u.date_from is None and (month := by_rules.get("month")):
                 u.month = month
+            if "nights" in by_rules and "date_from" in by_rules:
+                # диапазон «с 10 по 17 августа» правила считают точно: дата заезда, ночи, ближайший будущий год
+                u.date_from, u.nights = date.fromisoformat(by_rules["date_from"]), by_rules["nights"]
+                u.month = by_rules["month"]
+            # «только отель» — только по явным словам: «без самолёта, на поезде» модель тоже читает как «без дороги»
+            u.transport = "none" if by_rules.get("transport") == "none" else None
+            if u.pick and not rules.has_pick_verb(text):
+                # «а можно отель подешевле?» модель читает как «бронируй самое дешёвое» — без глагола это не выбор
+                u.pick = None
             u.pick = u.pick or rules.parse_pick(text)
             u.question = bool(u.question) or rules.is_question(text)
             if u.pick == "cheapest" and u.budget_rub is None:
@@ -189,11 +221,17 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
 
     data = u.model_dump(exclude_none=True)
     res = Result(destination=data.pop("destination", None), change_destination=data.pop("change_destination", None),
-                 exclude=data.pop("exclude", []), pick=data.pop("pick", None), question=bool(data.pop("question", False)))
+                 exclude=data.pop("exclude", []), pick=data.pop("pick", None), question=bool(data.pop("question", False)),
+                 cheaper=rules.parse_cheaper(text) and "budget_rub" not in data)
+    if res.cheaper and res.pick == "cheapest":
+        res.pick = None  # «давай подешевле» — сдвиг цены; «бронируй самое дешёвое» сюда не попадает: там нет «дешевле»
     if "interests" in data:  # пожелания копятся: «и чтобы тихо» не стирает «дайвинг»
         data["interests"] = hints.clean([*(brief.get("interests") or []), *data["interests"]])
     if other := data.pop("origin_other", None):
-        res.notes.append(f"Вылет из города «{other}» пока не поддерживаю — выберите один из списка.")
+        if code := rules.origin_code(other):
+            data.setdefault("origin_city", code)
+        else:
+            res.notes.append(f"Из города «{other}» международных рейсов нет — выберите ближайший город с аэропортом.")
     if level := data.pop("budget_level", None):
         if "budget_rub" not in data:
             budget = _budget_for(level, brief, u)
@@ -208,7 +246,8 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
     extra = ([f"другое направление ({res.change_destination})"] if res.change_destination else []) + \
         ([f"исключить {', '.join(res.exclude)}"] if res.exclude else []) + \
         ([f"выбрать {res.destination}"] if res.destination else []) + \
-        ([f"сразу взять {res.pick}"] if res.pick else []) + (["вопрос"] if res.question else [])
+        ([f"сразу взять {res.pick}"] if res.pick else []) + (["подешевле"] if res.cheaper else []) + \
+        (["вопрос"] if res.question else [])
     found = ", ".join([*data, *res.assumed, *extra]) or "ничего нового"
     summary = f"{'LLM' if source == 'llm' else 'правила'}: {found}" + (f" (LLM недоступен: {error})" if error else "")
     res.trace = {"node": "parse", "tool": "llm" if source == "llm" else None, "summary": summary,

@@ -102,7 +102,8 @@ class SyntheticProvider:
             night = (dest["hotel_night_rub"] * (0.55 + 0.25 * (stars - 2)) * occupancy * (1.15 if family else 1.0)
                      * pr.uniform(0.9, 1.15))
             meals = ["AI", "HB"] if beach and stars >= 4 else ["BB", "RO"]
-            hotels.append({**hotel, "rates": rates_for(hotel["hotel_id"], night, nights, meals, room, check_in, dest["tz"])})
+            hotels.append({**hotel, "tz": dest["tz"],
+                           "rates": rates_for(hotel["hotel_id"], night, nights, meals, room, check_in, dest["tz"])})
         return hotels
 
 
@@ -179,6 +180,7 @@ class OsmDemoProvider:
                 "district_tags": district.get("tags", []),
                 "osm_url": f"https://www.openstreetmap.org/{h['osm']}",
                 "source": "osm", "demo_fields": demo_fields, "price_note": DEMO_NOTE,
+                "tz": dest["tz"],
                 "rates": rates_for(hotel_id, night, nights, meals, room, check_in, dest["tz"]),
             })
         return hotels

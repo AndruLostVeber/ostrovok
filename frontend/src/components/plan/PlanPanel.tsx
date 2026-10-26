@@ -47,7 +47,7 @@ function Itinerary({ bundle }: { bundle: BundleCard }) {
     <ul className="itinerary">
       {out && <li><Plane size={14} /> {day(out.start_at)}, {clock(out.start_at)} → {clock(out.end_at)}</li>}
       {hotel && <li><BedDouble size={14} /> {hotel.title}</li>}
-      <li><Car size={14} /> Трансферы туда и обратно</li>
+      {out ? <li><Car size={14} /> Трансферы туда и обратно</li> : <li><Car size={14} /> Дорога — своя</li>}
       {back && <li><Plane size={14} className="flip" /> {day(back.start_at)}, {clock(back.start_at)} → {clock(back.end_at)}</li>}
     </ul>
   );

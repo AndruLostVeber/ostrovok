@@ -115,8 +115,8 @@ button:disabled { cursor: default; opacity: 0.5; }
 .chat__scroll { flex: 1; overflow-y: auto; }
 .chat__inner { max-width: 960px; margin: 0 auto; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 20px; }
 
-/* салатовая шапка, как на главной Островка; снизу — белая «волна» скругления */
-.hero { background: var(--lime); color: var(--lime-ink); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+/* салатовая шапка, как на главной Островка: отдельная карточка на сером фоне, как и панель плана справа */
+.hero { background: var(--lime); color: var(--lime-ink); margin: 12px 0 0 12px; border-radius: var(--radius-lg); }
 .hero__inner { max-width: 960px; margin: 0 auto; padding: 36px 24px 32px; display: flex; flex-direction: column; gap: 14px; }
 .hero h1 { font-size: clamp(32px, 5vw, 56px); line-height: 1.05; font-weight: 700; letter-spacing: -0.035em; max-width: 14ch; }
 .hero p { font-size: 18px; max-width: 46ch; }
@@ -332,7 +332,7 @@ button:disabled { cursor: default; opacity: 0.5; }
 .down { color: var(--ok); }
 
 /* ===== Панель плана ===== */
-.plan-wrap { background: var(--surface); min-height: 0; border-top-left-radius: var(--radius-lg); }
+.plan-wrap { background: var(--surface); min-height: 0; margin: 12px; border-radius: var(--radius-lg); overflow: hidden; }
 .plan-backdrop { display: none; }
 .plan { height: 100%; overflow-y: auto; padding: 18px 18px 28px; display: flex; flex-direction: column; gap: 18px; }
 .plan__head { display: flex; justify-content: space-between; align-items: center; }
@@ -396,7 +396,8 @@ button:disabled { cursor: default; opacity: 0.5; }
 @media (max-width: 1023px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .plan-toggle { display: inline-flex; }
-  .plan-wrap { position: fixed; inset: 0; z-index: 20; border: 0; border-radius: 0; background: transparent; pointer-events: none; }
+  .hero { margin-right: 12px; }
+  .plan-wrap { position: fixed; inset: 0; z-index: 20; margin: 0; border: 0; border-radius: 0; overflow: visible; background: transparent; pointer-events: none; }
   .plan-backdrop { display: block; position: absolute; inset: 0; background: rgba(10, 16, 24, 0.4); opacity: 0; transition: opacity 0.2s; }
   .plan { position: absolute; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: var(--surface); transform: translateX(100%); transition: transform 0.25s ease; box-shadow: var(--shadow); }
   .plan__head .icon-btn { display: inline-grid; }
@@ -412,6 +413,7 @@ button:disabled { cursor: default; opacity: 0.5; }
   .brand small, .hide-sm { display: none; }
   .brand { margin-right: auto; }
   .brand__word { font-size: 24px; }
+  .hero { margin: 8px 8px 0; }
   .hero__inner { padding: 24px 16px 22px; }
   .hero p { font-size: 16px; }
   .chat__inner { padding: 16px 16px 8px; }

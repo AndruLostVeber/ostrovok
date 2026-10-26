@@ -1,4 +1,8 @@
-"""LLM-шлюз: выбор провайдера и одна очередь на все вызовы (личный ключ GigaChat держит один запрос)."""
+"""LLM-шлюз: выбор провайдера (GigaChat или любое OpenAI-совместимое API) и лимит одновременных вызовов.
+
+Личный ключ GigaChat держит один запрос за раз — по умолчанию лимит 1; OpenAI-совместимым провайдерам — 4.
+Переопределяется LLM_CONCURRENCY.
+"""
 
 import ast
 import asyncio
@@ -10,9 +14,10 @@ import time
 
 PROVIDER = os.getenv("LLM_PROVIDER", "none").lower()
 RETRIES = 3
+DEFAULT_CONCURRENCY = {"gigachat": 1, "openai": 4}
 log = logging.getLogger("agent.llm")
-_lock = asyncio.Lock()
 _model = None
+_slots: asyncio.Semaphore | None = None
 
 
 def mode() -> str:
@@ -24,33 +29,57 @@ def mode() -> str:
 
 
 def model_name() -> str | None:
-    return {"gigachat": os.getenv("GIGACHAT_MODEL", "GigaChat-2"),
-            "openai": os.getenv("OPENAI_MODEL")}.get(mode())
+    return {"gigachat": os.getenv("GIGACHAT_MODEL") or "GigaChat-2",
+            "openai": os.getenv("OPENAI_MODEL") or "gpt-4o-mini"}.get(mode())
+
+
+def concurrency() -> int:
+    return max(1, int(os.getenv("LLM_CONCURRENCY") or DEFAULT_CONCURRENCY.get(mode(), 1)))
 
 
 def _chat_model():
     global _model
     if _model is None:
-        if mode() != "gigachat":
-            raise RuntimeError(f"провайдер {PROVIDER} не подключён")
-        from langchain_gigachat import GigaChat
+        if mode() == "gigachat":
+            from langchain_gigachat import GigaChat
 
-        ca_bundle = os.getenv("GIGACHAT_CA_BUNDLE")
-        _model = GigaChat(
-            credentials=os.environ["GIGACHAT_CREDENTIALS"],
-            scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
-            model=model_name(),
-            ca_bundle_file=ca_bundle,
-            verify_ssl_certs=bool(ca_bundle),
-            temperature=0,
-            timeout=40,
-        )
+            ca_bundle = os.getenv("GIGACHAT_CA_BUNDLE")
+            _model = GigaChat(
+                credentials=os.environ["GIGACHAT_CREDENTIALS"],
+                scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
+                model=model_name(),
+                ca_bundle_file=ca_bundle,
+                verify_ssl_certs=bool(ca_bundle),
+                temperature=0,
+                timeout=40,
+            )
+        elif mode() == "openai":
+            from langchain_openai import ChatOpenAI
+
+            # любое OpenAI-совместимое API: OpenAI, vLLM, OpenRouter, YandexGPT через совместимый шлюз
+            _model = ChatOpenAI(
+                base_url=os.getenv("OPENAI_BASE_URL") or None,
+                api_key=os.environ["OPENAI_API_KEY"],
+                model=model_name(),
+                temperature=0,
+                timeout=40,
+                max_retries=0,  # повторы на 429 — свои, ниже
+            )
+        else:
+            raise RuntimeError(f"провайдер {PROVIDER} не подключён")
     return _model
+
+
+def _semaphore() -> asyncio.Semaphore:
+    global _slots
+    if _slots is None:
+        _slots = asyncio.Semaphore(concurrency())
+    return _slots
 
 
 async def complete(messages: list[tuple[str, str]] | str) -> str:
     """Один вызов LLM. На 429 (личный ключ, Retry-After не приходит) — короткая пауза и повтор."""
-    async with _lock:
+    async with _semaphore():
         for attempt in range(RETRIES):
             try:
                 reply = await asyncio.to_thread(_chat_model().invoke, messages)
