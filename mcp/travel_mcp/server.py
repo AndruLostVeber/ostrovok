@@ -10,7 +10,8 @@ from starlette.responses import JSONResponse
 from travel_mcp import catalog
 
 mcp = FastMCP("travel-mcp", instructions="Поиск направлений, климата, транспорта, отелей и трансферов. "
-                                         "Цены в рублях за всех, время ISO 8601 с TZ. Отели и билеты синтетические.")
+                                         "Цены в рублях за всех, время ISO 8601 с TZ. Отели — OpenStreetMap, их цены "
+                                         "и наличие — демо (поле demo_fields); билеты и трансферы синтетические.")
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
 

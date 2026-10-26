@@ -1,4 +1,5 @@
-"""Каталог поставщиков: настоящие климатические нормы + синтетические рейсы, отели и трансферы.
+"""Каталог поставщиков: настоящие климатические нормы и отели (OpenStreetMap) + демо-цены,
+синтетические рейсы и трансферы. Отели приходят от поставщиков (providers.py).
 
 Генерация детерминирована: зерно считается от аргументов поиска, поэтому повторный поиск
 даёт те же id и цены (корзина не «теряет» отель).
@@ -14,14 +15,11 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from travel_mcp import providers
+
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parents[2] / "data"))
 BEACH_DEFAULTS = {"min_sea_c": 24.0, "min_air_c": 25.0}
 VISA_FREE = {"none", "free", "on_arrival"}
-MEALS = {"RO": 1.0, "BB": 1.12, "HB": 1.3, "AI": 1.55}
-HOTEL_NAMES = [
-    "Sun Coast", "Blue Lagoon", "Palm Garden", "Coral Bay", "Old Town Inn", "Sea Breeze",
-    "Grand Horizon", "Family Club", "Lotus Garden", "Marina View", "Sunset Bay", "Golden Sand",
-]
 
 
 @lru_cache
@@ -194,49 +192,19 @@ def search_transport(origin_id: str, destination_id: str, date_out: str, nights:
 
 def search_hotels(destination_id: str, check_in: str, nights: int, adults: int,
                   children_ages: list[int] | None = None, pets: bool = False) -> list[dict]:
+    """Отели первого поставщика, который покрывает направление (providers.chain), без неподходящих по составу."""
     dest = destinations()[destination_id]
     children_ages = children_ages or []
-    beach = "beach" in dest["tags"]
-    occupancy = max(1.0, (adults + 0.5 * len(children_ages)) / 2)
-    hotels = []
-    for i in range(8):
-        rng = _rng("h", destination_id, i)  # отель постоянный, от дат зависит только цена
-        stars = rng.choice([2, 3, 3, 4, 4, 4, 5, 5])
-        hotel = {
-            "hotel_id": f"h_{destination_id}_{i:02d}",
-            "name": f"{rng.choice(HOTEL_NAMES)} {['Hotel', 'Resort', 'Inn', 'Suites'][i % 4]}",
-            "stars": stars,
-            "rating": round(min(9.8, rng.uniform(6.8, 8.2) + (stars - 3) * 0.4), 1),
-            "to_beach_m": rng.choice([50, 150, 300, 700, 1500]) if beach else None,
-            "kids_friendly": rng.random() < 0.6,
-            "pets_allowed": rng.random() < 0.25,
-            "adults_only": rng.random() < 0.15,
-            "checkin_time": rng.choice(["14:00", "14:00", "15:00"]),
-            "checkout_time": rng.choice(["12:00", "12:00", "11:00"]),
-        }
-        if hotel["adults_only"]:
-            hotel["kids_friendly"] = False
-        if (children_ages and hotel["adults_only"]) or (pets and not hotel["pets_allowed"]):
-            continue
-        price_rng = _rng("hp", hotel["hotel_id"], check_in, nights)
-        if price_rng.random() < 0.15:  # на эти даты мест нет — выдача не должна быть одинаковой на любые даты
-            continue
-        family = len(children_ages) >= 2 or adults + len(children_ages) > 3
-        room = "Семейный номер" if family else ("Номер с доп. кроватью" if children_ages else "Стандарт")
-        night = (dest["hotel_night_rub"] * (0.55 + 0.25 * (stars - 2)) * occupancy * (1.15 if family else 1.0)
-                 * price_rng.uniform(0.9, 1.15))
-        meals = ["AI", "HB"] if beach and stars >= 4 else ["BB", "RO"]
-        rates = []
-        for meal in meals:
-            flex = int(night * MEALS[meal] * nights)
-            free_until = datetime.combine(date.fromisoformat(check_in) - timedelta(days=3), time(23, 59),
-                                          ZoneInfo(dest["tz"]))
-            rates.append({"rate_id": f"r_{hotel['hotel_id']}_{meal}_flex", "room": room, "meal": meal,
-                          "cancellation": "free", "free_cancel_until": free_until.isoformat(), "total_rub": flex})
-            rates.append({"rate_id": f"r_{hotel['hotel_id']}_{meal}_nr", "room": room, "meal": meal,
-                          "cancellation": "non_refundable", "free_cancel_until": None, "total_rub": int(flex * 0.87)})
-        hotels.append({**hotel, "rates": rates})
-    return hotels
+    context = {"climate": get_climate(destination_id, date.fromisoformat(check_in).month)}
+    provider = next(p for p in providers.chain(DATA_DIR, districts()) if p.covers(dest))
+    hotels = provider.search(dest, check_in, nights, adults, children_ages, context)
+    return [h for h in hotels if not (children_ages and h["adults_only"]) and not (pets and not h["pets_allowed"])]
+
+
+def districts() -> dict[str, dict]:
+    """Районы подробных локаций (Большой Сочи, Красная Поляна) — из data/seed/locations.json."""
+    cfg = _load("seed/locations.json")
+    return {d["id"]: d for v in cfg.values() if isinstance(v, dict) for d in v.get("districts", [])}
 
 
 def search_transfers(destination_id: str) -> list[dict]:

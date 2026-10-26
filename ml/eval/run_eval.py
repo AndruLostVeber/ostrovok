@@ -198,6 +198,8 @@ async def run_case(case: dict) -> dict:
                     r["price_est_ratio"] = round(cheapest / est[1], 3)  # 1.0 — «от» на карточке совпал с реальным минимумом
                 balanced = next(b for b in bundles[0]["items"] if b["label"] == "balanced")
                 r["balanced_warnings"] = sum(c["status"] == "warn" for c in balanced["checks"])
+                if "expect_destination" in case and r.get("location") is None:
+                    r["location"] = check_location(s.state, balanced, case)
                 budget = s.state["brief"].get("budget_rub")
                 r["balanced_in_budget"] = None if not budget else balanced["total_rub"] <= budget
                 if case.get("redirect") and r["redirect"] is None:
@@ -250,6 +252,23 @@ def check_skip(state: dict, case: dict, message_turns: int) -> dict:
     return {"ok": not problems, "problems": problems}
 
 
+def check_location(state: dict, balanced: dict, case: dict) -> dict:
+    """Подробная локация: агент поехал туда, куда просили, и «оптимальный» — в подходящем районе,
+    у моря или у подъёмника, как в запросе. Отель настоящий (OSM), цена помечена как демо."""
+    hotel = next(i for i in balanced["items"] if i["kind"] == "hotel")["details"]
+    problems = []
+    if state["brief"].get("destination_id") != case["expect_destination"]:
+        problems.append(f"направление {state['brief'].get('destination_id')}, ждали {case['expect_destination']}")
+    if case.get("expect_district_in") and hotel.get("district") not in case["expect_district_in"]:
+        problems.append(f"район «{hotel.get('district')}», ждали один из {case['expect_district_in']}")
+    for field, limit in (("to_beach_m", case.get("expect_sea_within_m")), ("to_lift_m", case.get("expect_lift_within_m"))):
+        if limit and (hotel.get(field) is None or hotel[field] > limit):
+            problems.append(f"{field} = {hotel.get(field)}, ждали ≤ {limit}")
+    if hotel.get("source") != "osm" or "price" not in (hotel.get("demo_fields") or []):
+        problems.append("отель не из открытых данных или цена не помечена как демо")
+    return {"ok": not problems, "problems": problems, "hotel": hotel.get("district")}
+
+
 def check_redirect(state: dict, resp: dict, expect: dict) -> dict:
     """«Давай другую страну» / «покажи лучше Дубай» на экране пакетов."""
     problems = []
@@ -293,6 +312,7 @@ def summarize(results: list[dict]) -> dict:
     ratios = [r["price_est_ratio"] for r in results if "price_est_ratio" in r]
     answers = [r["answer"] for r in results if r.get("answer") is not None]
     skips = [r["skip"] for r in results if r.get("skip") is not None]
+    locations = [r["location"] for r in results if r.get("location") is not None]
     budgets = [r["balanced_in_budget"] for r in results if r.get("balanced_in_budget") is not None]
     warns = [r["balanced_warnings"] for r in results if "balanced_warnings" in r]
     return {
@@ -316,6 +336,7 @@ def summarize(results: list[dict]) -> dict:
         "price_est_below_real": f"{sum(x >= 0.999 for x in ratios)}/{len(ratios)}",
         "answers_ok": f"{sum(x['ok'] for x in answers)}/{len(answers)}",
         "skips_ok": f"{sum(x['ok'] for x in skips)}/{len(skips)}",
+        "locations_ok": f"{sum(x['ok'] for x in locations)}/{len(locations)}",
         "llm_calls_avg": round(statistics.mean(r["llm_calls"] for r in results), 2),
         "llm_fallbacks": sum(r["fallbacks"] for r in results),
         "agent_time_avg_s": round(statistics.mean(r["agent_time"] for r in results), 2),
@@ -355,6 +376,7 @@ ROWS = [("Доведено до корзины", lambda s: f"{s['completed']}/{s
         ("«От» не выше реального минимума", lambda s: s.get("price_est_below_real", "—")),
         ("Ответы на вопросы по ходу (по фактам, без изменений поездки)", lambda s: s.get("answers_ok", "—")),
         ("Пропуск шагов («сразу бронируй самое дешёвое»)", lambda s: s.get("skips_ok", "—")),
+        ("Большой Сочи: место, район и расположение отеля под запрос", lambda s: s.get("locations_ok", "—")),
         ("Вызовов LLM на сценарий / откатов на правила", lambda s: f"{s['llm_calls_avg']} / {s['llm_fallbacks']}"),
         ("Время агента на сценарий (среднее)", lambda s: f"{s['agent_time_avg_s']} с")]
 
@@ -378,6 +400,7 @@ def write_report(runs: dict[str, tuple[list[dict], dict]]) -> Path:
             issues += (r.get("redirect") or {}).get("problems") or []
             issues += (r.get("answer") or {}).get("problems") or []
             issues += (r.get("skip") or {}).get("problems") or []
+            issues += (r.get("location") or {}).get("problems") or []
             if r.get("top_destination_ok") is False:
                 issues.append(f"первым предложил: {r.get('top_destination')}")
             if r["fail_reason"]:

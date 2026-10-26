@@ -113,6 +113,10 @@ def parse_redirect(text: str) -> dict:
     m = re.search(r"(?:давай|покажи|лучше)\s+(?:лучше\s+|в\s+|на\s+)?([а-я-]{4,})", t)
     if m and not m.group(1).startswith(("друг", "что")):
         out["destination"] = m.group(1)
+    # «В Сочи в июле», «хочу в Красную Поляну» — место с большой буквы после «в/на»; месяц с большой буквы — не место
+    elif (m := re.search(r"(?:^|\s)(?:[Вв]о?|[Нн]а)\s+([А-ЯЁ][а-яё-]{2,})", text)) and not m.group(1).lower().startswith(
+            tuple(MONTHS)):
+        out["destination"] = m.group(1).lower()
     return out
 
 

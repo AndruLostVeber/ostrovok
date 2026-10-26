@@ -21,6 +21,9 @@ export interface ItemDetails {
   mode?: string; stops?: number; baggage?: boolean; duration_min?: number; via?: string | null; layover_min?: number;
   stars?: number; rating?: number; meal?: string; room?: string; cancellation?: string; free_cancel_until?: string | null;
   to_beach_m?: number | null; kids_friendly?: boolean; checkin_time?: string; checkout_time?: string;
+  // настоящие отели из OpenStreetMap: что известно наверняка; цены и наличие у них — демо
+  kind?: string; address?: string; website?: string; osm_url?: string; district?: string; district_note?: string;
+  to_lift_m?: number | null; source?: "osm" | "synthetic"; price_note?: string; demo_fields?: string[];
 }
 export interface BundleItem {
   kind: "outbound" | "transfer_in" | "hotel" | "transfer_out" | "return"; ref_id: string; title: string;

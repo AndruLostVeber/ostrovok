@@ -18,7 +18,7 @@ const EDITABLE: (keyof TripBrief)[] = ["origin_city", "month", "date_from", "nig
 const INTEREST_NAMES: Record<string, string> = {
   romantic: "Романтика", nightlife: "Ночная жизнь", diving: "Снорклинг и дайвинг", quiet: "Спокойный отдых",
   shopping: "Шопинг", food: "Гастрономия", culture: "Экскурсии", nature: "Природа", all_inclusive: "Всё включено",
-  direct_flight: "Без пересадок", beachfront: "У самого моря", flexible: "Гибкая отмена", seniors: "С пожилыми",
+  direct_flight: "Без пересадок", beachfront: "У самого моря", near_lift: "Рядом с подъёмником", flexible: "Гибкая отмена", seniors: "С пожилыми",
 };
 
 type Props = { brief: TripBrief; busy: boolean; onApply: (patch: Partial<TripBrief>) => void };

@@ -60,5 +60,12 @@ export function visaLabel(visa: Visa): { text: string; tone: "ok" | "warn" | "er
   }
 }
 
+/** Подпись к оценке гостей — шкала как на ostrovok.ru */
+export function ratingLabel(r: number) {
+  return r >= 9 ? "Превосходно" : r >= 8 ? "Отлично" : r >= 7 ? "Очень хорошо" : r >= 6 ? "Хорошо" : "Неплохо";
+}
+
+export const decimal = (n: number) => n.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 /** «126 026 ₽» → 126026 */
 export const parseRub = (s: string) => Number(s.replace(/[^\d-]/g, "")) || 0;
