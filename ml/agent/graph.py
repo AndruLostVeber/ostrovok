@@ -414,6 +414,15 @@ def _segment_details(seg: dict) -> dict:
             "duration_min": seg["duration_min"], "via": seg.get("via"), "layover_min": seg.get("layover_min", 0)}
 
 
+# что ещё знаем про настоящий отель из OpenStreetMap — витрина показывает адрес, район, сайт и ссылку на карту
+HOTEL_EXTRA = ("kind", "address", "website", "osm_url", "district", "district_note", "to_lift_m", "source",
+               "price_note", "demo_fields")
+
+
+def _hotel_title(hotel: dict) -> str:
+    return hotel["name"] + (f" {hotel['stars']}★" if hotel["stars"] else "")
+
+
 def _assemble(brief: dict, transport: dict, hotels: list[dict], transfers: list[dict]) -> list[dict]:
     """Все сочетания туда × обратно × тариф отеля. Отбрасываются только пакеты с fail."""
     taxi = next(t for t in transfers if t["kind"] == "taxi")
@@ -433,14 +442,15 @@ def _assemble(brief: dict, transport: dict, hotels: list[dict], transfers: list[
                       out["depart_at"], out["arrive_at"], out["price_rub"], _segment_details(out)),
                 _item("transfer_in", transfer["transfer_id"], f"Трансфер ({transfer['kind']})", out["arrive_at"],
                       out["arrive_at"], transfer["price_rub"], {"duration_min": transfer["duration_min"]}),
-                _item("hotel", rate["rate_id"], f"{hotel['name']} {hotel['stars']}★", h_start, h_end,
+                _item("hotel", rate["rate_id"], _hotel_title(hotel), h_start, h_end,
                       rate["total_rub"], {"hotel_id": hotel["hotel_id"], "stars": hotel["stars"],
                                           "rating": hotel["rating"], "meal": rate["meal"], "room": rate["room"],
                                           "cancellation": rate["cancellation"],
                                           "free_cancel_until": rate.get("free_cancel_until"),
                                           "to_beach_m": hotel["to_beach_m"], "kids_friendly": hotel["kids_friendly"],
                                           "checkin_time": hotel["checkin_time"],
-                                          "checkout_time": hotel["checkout_time"]}),
+                                          "checkout_time": hotel["checkout_time"],
+                                          **{k: hotel[k] for k in HOTEL_EXTRA if hotel.get(k) is not None}}),
                 _item("transfer_out", transfer["transfer_id"], f"Трансфер ({transfer['kind']})", back["depart_at"],
                       back["depart_at"], transfer["price_rub"], {"duration_min": transfer["duration_min"]}),
                 _item("return", back["id"], f"{'Рейс' if back['kind'] == 'flight' else 'Поезд'} обратно",
@@ -483,16 +493,38 @@ def _score(combo: dict, lo: int, hi: int, brief: dict) -> float:
     travel = max(0.0, 1 - hours / 30)
     meal = MEAL_SCORE[combo["rate"]["meal"]] if brief.get("trip_type") == "beach" else 0.5
     cancel = 1.0 if combo["rate"]["cancellation"] == "free" else 0.0
-    beach_m = combo["hotel"]["to_beach_m"]
-    location = (1 - min(beach_m, 1500) / 1500) if beach_m is not None else combo["hotel"]["rating"] / 10
     score = (w.get("price", .35) * price + w.get("travel_time", .2) * travel + w.get("meal", .1) * meal
-             + w.get("cancellation", .1) * cancel + w.get("location", .15) * location)
-    return round(score - _penalty(combo, brief), 3)
+             + w.get("cancellation", .1) * cancel + w.get("location", .15) * _location(combo["hotel"], brief))
+    return round(score + _district_fit(combo["hotel"], brief) - _penalty(combo, brief), 3)
+
+
+def _location(hotel: dict, brief: dict) -> float:
+    """0..1: в горах — близость подъёмника, у моря — близость пляжа, иначе — оценка гостей, если она есть."""
+    lift, beach_m = hotel.get("to_lift_m"), hotel["to_beach_m"]
+    if lift is not None and brief.get("trip_type") == "mountains":
+        return 1 - min(lift, 3000) / 3000
+    if beach_m is not None:
+        return 1 - min(beach_m, 1500) / 1500
+    return (hotel["rating"] or 7.0) / 10
+
+
+DISTRICT_FIT = 0.06  # за каждое совпадение пожелания с характером района, не больше двух
+
+
+def _district_fit(hotel: dict, brief: dict) -> float:
+    """Район под запрос: с детьми — семейные Адлер и Сириус, «тусовки» — центр, «тихо» — Хоста или Дагомыс."""
+    tags = set(hotel.get("district_tags") or [])
+    wanted = set(brief.get("interests") or []) | ({"family"} if brief.get("children_ages") else set())
+    if brief.get("trip_type") == "mountains":
+        wanted.add("ski")
+    return DISTRICT_FIT * min(2, len(tags & wanted))
 
 
 def _comfort(combo: dict, brief: dict) -> float:
     hotel, rate = combo["hotel"], combo["rate"]
-    return (hotel["stars"] + hotel["rating"] / 2 + MEAL_SCORE[rate["meal"]] * 2 + (rate["cancellation"] == "free")
+    # у настоящих отелей из OSM нет оценок гостей — считаем по звёздам и расположению, оценку не выдумываем
+    quality = hotel["rating"] / 2 if hotel["rating"] is not None else 3.5 + 2 * _location(hotel, brief)
+    return (hotel["stars"] + quality + MEAL_SCORE[rate["meal"]] * 2 + (rate["cancellation"] == "free")
             + combo["out"]["baggage"] - 4 * _penalty(dict(combo, total_rub=0), brief))  # бюджет тут не штрафуем
 
 
@@ -517,14 +549,20 @@ def pick_bundles(combos: list[dict], brief: dict) -> dict[str, dict]:
 
     no_warn = lambda c: all(ch["status"] == "ok" for ch in c["checks"])  # noqa: E731
 
+    def other_hotel(*taken):  # три варианта — три разных отеля, если есть из чего выбрать
+        ids = {c["hotel"]["hotel_id"] for c in taken}
+        return lambda c: c["hotel"]["hotel_id"] not in ids
+
     cheapest = min(combos, key=lambda c: c["total_rub"])
     rest = [c for c in combos if c is not cheapest] or combos
-    balanced = max(_prefer(rest, for_kids, no_night, lambda c: not budget or c["total_rub"] <= budget),
+    balanced = max(_prefer(rest, for_kids, no_night, lambda c: not budget or c["total_rub"] <= budget,
+                           other_hotel(cheapest)),
                    key=lambda c: c["score"])
     # «Комфортный» обязан быть комфортнее «Оптимального» — иначе метка врёт
     others = [c for c in rest if c is not balanced] or rest
     better = [c for c in others if c["comfort"] > balanced["comfort"]] or others
-    comfort = max(_prefer(better, for_kids, no_night, no_warn, lambda c: not budget or c["total_rub"] <= budget * 1.3),
+    comfort = max(_prefer(better, for_kids, no_night, no_warn, lambda c: not budget or c["total_rub"] <= budget * 1.3,
+                          other_hotel(cheapest, balanced)),
                   key=lambda c: (c["comfort"], -c["total_rub"]))
     return {"cheapest": cheapest, "balanced": balanced, "comfort": comfort}
 
@@ -566,9 +604,13 @@ def _bundle_facts(label: str, combo: dict, brief: dict) -> dict:
         "сверх_бюджета_руб": max(0, combo["total_rub"] - budget) if budget else 0,
         "туда": _segment_facts(combo["out"]),
         "обратно": _segment_facts(combo["back"]),
-        "отель": {"название": hotel["name"], "звёзд": hotel["stars"], "рейтинг": hotel["rating"],
+        "отель": {"название": hotel["name"], "звёзд": hotel["stars"] or "не указаны",
+                  "оценка_гостей": hotel["rating"] if hotel["rating"] is not None else "нет данных",
                   "питание": MEAL_NAMES[rate["meal"]], "номер": rate["room"], "до_пляжа_м": hotel["to_beach_m"],
+                  "до_подъёмника_м": hotel.get("to_lift_m"), "район": hotel.get("district"),
+                  "о_районе": hotel.get("district_note"),
                   "подходит_детям": hotel["kids_friendly"], "отмена": cancel},
+        "цены": "демо" if hotel.get("source") == "osm" else "синтетические",
         "предупреждения": [c["message"] for c in combo["checks"] if c["status"] != "ok"],
     }
 
@@ -581,11 +623,17 @@ def _explain(label: str, combo: dict, brief: dict) -> dict:
     if rate["meal"] in ("AI", "HB"):
         why.append(f"{MEAL_NAMES[rate['meal']].capitalize()} — не думать о еде")
     if hotel["to_beach_m"] is not None and hotel["to_beach_m"] <= 300:
-        why.append(f"Пляж в {hotel['to_beach_m']} м от отеля")
-    if hotel["rating"] >= 8.5:
+        why.append(f"Море в {hotel['to_beach_m']} м от отеля")
+    if hotel.get("to_lift_m") is not None and hotel["to_lift_m"] <= 700 and brief.get("trip_type") == "mountains":
+        why.append(f"Подъёмник в {hotel['to_lift_m']} м — на склон пешком")
+    if _district_fit(hotel, brief) and hotel.get("district"):
+        why.append(f"Район {hotel['district']}: {hotel['district_note'][0].lower()}{hotel['district_note'][1:]}")
+    if hotel["rating"] is not None and hotel["rating"] >= 8.5:
         why.append(f"Высокий рейтинг гостей — {hotel['rating']}")
     if brief.get("children_ages") and hotel["kids_friendly"]:
-        why.append("Отель для семей с детьми")
+        # у отелей из OSM это оценка по типу жилья и району, а не отметка самого отеля — так и говорим
+        why.append("Подходит семье — по типу жилья и району" if "kids_friendly" in (hotel.get("demo_fields") or [])
+                   else "Отель для семей с детьми")
     if "romantic" in (brief.get("interests") or []) and hotel["adults_only"]:
         why.append("Отель только для взрослых — тихо и романтично")
     if out["stops"] == 0 and 7 <= datetime.fromisoformat(out["depart_at"]).hour <= 20:
@@ -599,8 +647,12 @@ def _explain(label: str, combo: dict, brief: dict) -> dict:
         tradeoffs.append("Тариф без багажа")
     if hotel["to_beach_m"] and hotel["to_beach_m"] > 500:
         tradeoffs.append("Далеко от пляжа")
-    if hotel["stars"] <= 3:
+    if hotel.get("to_lift_m") and hotel["to_lift_m"] > 1500 and brief.get("trip_type") == "mountains":
+        tradeoffs.append(f"До подъёмника {hotel['to_lift_m'] / 1000:.1f} км — нужен автобус или такси".replace(".", ","))
+    if 0 < hotel["stars"] <= 3:
         tradeoffs.append("Простой отель")
+    elif hotel.get("kind") in ("guest_house", "hostel"):
+        tradeoffs.append("Гостевой дом — проще отеля, обычно без питания")
     if out["stops"]:
         tradeoffs.append(f"Пересадка, ожидание {out.get('layover_min', 0) // 60} ч")
     if brief.get("children_ages") and not hotel["kids_friendly"]:
@@ -609,6 +661,25 @@ def _explain(label: str, combo: dict, brief: dict) -> dict:
     if brief.get("budget_rub") and combo["total_rub"] > brief["budget_rub"]:
         risks.append(f"Выше бюджета на {combo['total_rub'] - brief['budget_rub']:,} ₽".replace(",", " "))
     return {"why": why, "tradeoffs": tradeoffs, "risks": risks}
+
+
+SHORTLIST, CHEAPEST_KEPT = 60, 12
+
+
+def _shortlist(hotels: list[dict], brief: dict) -> list[dict]:
+    """В подробной локации сотни отелей — пакеты собираем из самых дешёвых и самых подходящих по району,
+    расположению и звёздам: перебор всех сочетаний с рейсами занял бы секунды без пользы."""
+    if len(hotels) <= SHORTLIST:
+        return hotels
+    by_price = sorted(hotels, key=lambda h: min(r["total_rub"] for r in h["rates"]))
+    fit = sorted(hotels, key=lambda h: -(_district_fit(h, brief) * 10 + _location(h, brief) + h["stars"] * 0.2
+                                         + (h["kids_friendly"] and bool(brief.get("children_ages")))))
+    picked = {h["hotel_id"]: h for h in by_price[:CHEAPEST_KEPT]}
+    for h in fit:
+        if len(picked) >= SHORTLIST:
+            break
+        picked.setdefault(h["hotel_id"], h)
+    return list(picked.values())
 
 
 async def options(gs: GraphState) -> GraphState:
@@ -625,7 +696,7 @@ async def options(gs: GraphState) -> GraphState:
         transfers = await tools.call("options", "search_transfers", "трансферы", destination_id=dest_id)
 
     started = time.perf_counter()
-    combos = _assemble(brief, transport, hotels, transfers)
+    combos = _assemble(brief, transport, _shortlist(hotels, brief), transfers)
     previous = {b["label"]: b for b in st.get("bundles", [])}
     if not combos:
         st["bundles"], st["stage"] = [], "options"
@@ -663,6 +734,8 @@ async def options(gs: GraphState) -> GraphState:
             else f"{city}: собрал три варианта, дорога, трансфер и отель уже состыкованы.")
     if ex.summary:
         text += f" {ex.summary}"
+    if any(c["hotel"].get("source") == "osm" for c in picks.values()):
+        text += " Отели настоящие (OpenStreetMap), а цены и наличие — демо: открытых данных о них нет."
     if pick := st.get("auto_pick"):
         chosen = next(b for b in bundles if b["label"] == pick)
         st["selected_bundle_id"], st["stage"], st["auto_pick"] = chosen["bundle_id"], "cart", None

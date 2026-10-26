@@ -19,6 +19,7 @@ INTERESTS = {
     "all_inclusive": ("Всё включено", ["all_inclusive"], "Распространено «всё включено»"),
     "direct_flight": ("Без пересадок", [], None),
     "beachfront": ("У самого моря", [], None),
+    "near_lift": ("Рядом с подъёмником", ["ski"], "Отели у подъёмников"),
     "flexible": ("Гибкая отмена", [], None),
     "seniors": ("С пожилыми", [], None),
 }
@@ -35,6 +36,7 @@ RULES = [
     (r"вс[её] включено|ультра", "all_inclusive"),
     (r"без пересад|прям\w* рейс", "direct_flight"),
     (r"перв\w* лини|у самого моря|рядом с пляж", "beachfront"),
+    (r"подъемник|у склон|к склону|ski.?in", "near_lift"),
     (r"гибк|могут поменяться|вдруг не получится|возможност\w* отмен", "flexible"),
     (r"пожил|бабушк|дедушк|с родител|т[её]щ|свекр|пенсион", "seniors"),
 ]
@@ -44,6 +46,7 @@ WEIGHT_SHIFTS = {
     "seniors": {"travel_time": 0.15, "location": 0.05},
     "all_inclusive": {"meal": 0.2},
     "beachfront": {"location": 0.2},
+    "near_lift": {"location": 0.2},
     "flexible": {"cancellation": 0.2},
     "direct_flight": {"travel_time": 0.15},
     "romantic": {"location": 0.1, "meal": 0.05},
@@ -88,6 +91,12 @@ def user_set_weights(brief: dict) -> bool:
 def apply(brief: dict, patch: dict) -> list[str]:
     """Выводит допущения из пожеланий. Вызывается после слияния патча; возвращает изменённые поля."""
     changed = []
+    interests = brief.get("interests") or []
+    if (brief.get("trip_type") == "mountains" or "near_lift" in interests) and SEA_INTERESTS & set(interests):
+        # «отель у подъёмника»: модель из закрытого словаря иногда берёт ближайшее — «у самого моря». В горах моря нет
+        brief["interests"] = [i for i in interests if i not in SEA_INTERESTS] + (
+            [] if "near_lift" in interests or brief.get("trip_type") != "mountains" else ["near_lift"])
+        changed.append("interests")
     if brief.get("trip_type", "any") == "any" and SEA_INTERESTS & set(brief.get("interests") or []):
         # «понырять с маской» без слова «море» — это всё равно пляжный отдых: тёплыми должны быть вода и воздух
         brief["trip_type"] = "beach"

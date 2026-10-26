@@ -44,6 +44,21 @@ def test_rules_pick_and_question():
     assert not rules.is_question("к морю в ноябре")
 
 
+def test_lift_is_not_the_sea():
+    from agent import hints
+    assert hints.from_text("отель у подъёмника") == ["near_lift"]
+    # GigaChat из закрытого словаря взял «у самого моря» на «отель у подъёмника» — в горах это исправляется
+    brief = {"trip_type": "mountains", "interests": ["beachfront"], "assumptions": []}
+    hints.apply(brief, {"interests": ["beachfront"]})
+    assert brief["interests"] == ["near_lift"] and brief["trip_type"] == "mountains"
+
+
+def test_place_named_in_first_message():
+    assert rules.parse_redirect("В Сочи в июле с ребёнком")["destination"] == "сочи"
+    assert rules.parse_redirect("Кататься в Красной Поляне")["destination"] == "красной"
+    assert "destination" not in rules.parse_redirect("к морю в Ноябре, на неделю")
+
+
 def test_rules_age_list_and_budget_down():
     assert rules.parse_text("двое детей 3 и 9 лет")["children_ages"] == [3, 9]
     assert rules.parse_text("дети 2, 5 и 11 лет")["children_ages"] == [2, 5, 11]

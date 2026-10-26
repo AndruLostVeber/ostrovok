@@ -1,5 +1,8 @@
+import os
 import sys
 from pathlib import Path
+
+os.environ["HOTELS_SOURCE"] = "synthetic"  # тесты агента без сети и с детерминированными отелями
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ml"))

@@ -48,8 +48,12 @@ def _bundle_facts(b: dict) -> dict:
                 f"{d['duration_min'] % 60} мин, пересадок {d['stops']}, багаж {'есть' if d.get('baggage') else 'нет'}")
 
     return {"вариант": b["title"], "цена_всего_руб": b["total_rub"], "отель": items["hotel"]["title"],
-            "рейтинг": h.get("rating"), "питание": MEALS.get(h.get("meal"), h.get("meal")), "номер": h.get("room"),
-            "до_пляжа_м": h.get("to_beach_m"), "для_детей": h.get("kids_friendly"),
+            "цена": "демо" if h.get("source") == "osm" else "синтетическая",
+            "рейтинг": h.get("rating") if h.get("rating") is not None else "оценок гостей в открытых данных нет",
+            "питание": MEALS.get(h.get("meal"), h.get("meal")), "номер": h.get("room"),
+            "до_пляжа_м": h.get("to_beach_m"), "до_подъёмника_м": h.get("to_lift_m"), "район": h.get("district"),
+            "о_районе": h.get("district_note"), "адрес": h.get("address"), "сайт_отеля": h.get("website"),
+            "для_детей": h.get("kids_friendly"),
             "отмена": "бесплатная" if h.get("cancellation") == "free" else "невозвратный тариф",
             "туда": seg(out), "обратно": seg(back),
             "трансфер": f"{items['transfer_in']['details'].get('duration_min')} мин, {items['transfer_in']['price_rub']} руб",
@@ -101,6 +105,20 @@ def _rule_answer(question: str, facts: dict) -> str:
         return "; ".join(f"{v['вариант']}: {v['отмена']}" for v in variants) + "."
     if re.search(r"пляж|море далеко|до моря", q) and variants:
         return "; ".join(f"{v['вариант']}: до пляжа {v['до_пляжа_м']} м" for v in variants if v["до_пляжа_м"] is not None) + "."
+    if re.search(r"подъемник|склон|канатк|трасс", q) and variants:
+        near = [v for v in variants if v["до_подъёмника_м"] is not None]
+        if near:
+            return "; ".join(f"{v['вариант']}: до подъёмника {v['до_подъёмника_м']} м" for v in near) + "."
+    if re.search(r"район|где наход|адрес|располож", q) and variants:
+        return "; ".join(f"{v['вариант']}: {v['район'] or 'район не размечен'}"
+                         + (f" — {v['о_районе']}" if v["о_районе"] else "")
+                         + (f", {v['адрес']}" if v["адрес"] else "") for v in variants) + "."
+    if re.search(r"отзыв|рейтинг|оценк", q) and variants:
+        return ("Оценок гостей в открытых данных нет — не выдумываю их. Есть звёзды, если отель их указал в OpenStreetMap, "
+                "расстояние до моря или подъёмника и сайт отеля.")
+    if re.search(r"цен|стоим|дорог|реальн", q) and variants and any(v["цена"] == "демо" for v in variants):
+        return ("Отели настоящие, из OpenStreetMap, а цены и наличие — демо: открытых данных о них нет. "
+                "При подключении к инвентарю Островка на их место встанут настоящие.")
     if re.search(r"багаж|чемодан", q) and variants:
         return "; ".join(f"{v['вариант']}: багаж {'включён' if 'багаж есть' in v['туда'] else 'не включён'}"
                          for v in variants) + "."

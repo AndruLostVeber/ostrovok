@@ -46,7 +46,7 @@ paths:
               example:
                 agent_mode: live
                 llm_mode: gigachat
-                data_notice: "Отели, билеты и цены синтетические. Погода — реальные средние Open-Meteo за 2023–2025."
+                data_notice: "Отели настоящие (OpenStreetMap), их цены и наличие — демо. Перелёты и трансферы синтетические."
 
   /api/sessions:
     post:
@@ -631,7 +631,7 @@ components:
             weather: { type: number }
         interests:
           type: array
-          description: "Пожелания из закрытого словаря: romantic, nightlife, diving, quiet, shopping, food, culture, nature, all_inclusive, direct_flight, beachfront, flexible, seniors"
+          description: "Пожелания из закрытого словаря: romantic, nightlife, diving, quiet, shopping, food, culture, nature, all_inclusive, direct_flight, beachfront, near_lift, flexible, seniors"
           items: { type: string }
         excluded_destinations:
           type: array

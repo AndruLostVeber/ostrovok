@@ -20,11 +20,8 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand__mark" aria-hidden>О!</span>
-          <div>
-            <b>О!дин запрос</b>
-            <small>агент планирования поездок</small>
-          </div>
+          <b className="brand__word">О!дин запрос</b>
+          <small>агент поездок на открытых данных</small>
         </div>
         <div className="topbar__status">
           {t.meta && (
@@ -32,7 +29,7 @@ export function App() {
               <span className={`pill${t.meta.llm_mode === "none" ? " pill--muted" : ""}`}>
                 Агент: {LLM_NAMES[t.meta.llm_mode]}{t.meta.agent_mode === "mock" ? " · заглушки" : ""}
               </span>
-              <span className="pill pill--muted" title={t.meta.data_notice}><Info size={13} /> Данные синтетические</span>
+              <span className="pill pill--muted" title={t.meta.data_notice}><Info size={13} /> Откуда данные</span>
             </>
           )}
         </div>

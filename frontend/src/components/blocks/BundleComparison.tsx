@@ -1,6 +1,9 @@
-import { AlertTriangle, BedDouble, Car, Check, CircleCheck, Minus, Plane, Star, TrainFront } from "lucide-react";
+import {
+  AlertTriangle, BedDouble, CableCar, Car, Check, CircleCheck, ExternalLink, MapPin, Minus, Plane, RotateCcw, Star,
+  TrainFront, Utensils, Waves,
+} from "lucide-react";
 import type { ReactNode } from "react";
-import { clock, day, duration, LABELS, MEALS, rub } from "../../lib/format";
+import { clock, day, decimal, duration, LABELS, MEALS, plural, ratingLabel, rub } from "../../lib/format";
 import type { BundleCard, BundleItem, ConnectionCheck } from "../../types";
 
 type Props = { items: BundleCard[]; active: boolean; selectedId?: string | null; onSelect: (id: string) => void };
@@ -33,6 +36,8 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
         <div className="bundle__total">{rub(b.total_rub)}</div>
         <small>{b.title} · на всех: дорога, трансферы, отель</small>
       </header>
+
+      {byKind.hotel && <HotelCard item={byKind.hotel} />}
 
       <ol className="timeline">
         {byKind.outbound && <Segment item={byKind.outbound} />}
@@ -92,18 +97,94 @@ function Transfer({ item }: { item: BundleItem }) {
   );
 }
 
+const hotelName = (item: BundleItem) => item.title.replace(/\s*\d★$/, "");
+
+function Stars({ n }: { n?: number }) {
+  if (!n) return null;
+  return (
+    <span className="stars" aria-label={`${n} ${plural(n, "звезда", "звезды", "звёзд")}`}>
+      {Array.from({ length: n }, (_, i) => <Star key={i} size={12} />)}
+    </span>
+  );
+}
+
+const KINDS: Record<string, string> = {
+  hotel: "Отель", resort: "Курортный отель", apartment: "Апартаменты", guest_house: "Гостевой дом",
+  hostel: "Хостел", motel: "Мотель", chalet: "Шале",
+};
+
+const distance = (m: number) => (m < 1000 ? `${m} м` : `${(m / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} км`);
+
+/** Карточка отеля в духе выдачи: тип и расположение, звёзды, блок номера с питанием и отменой.
+ * Оценку гостей показываем, только если она есть в данных: у отелей из OpenStreetMap её нет. */
+function HotelCard({ item }: { item: BundleItem }) {
+  const d = item.details ?? {};
+  const free = d.cancellation === "free";
+  const demo = d.source === "osm";
+  return (
+    <section className="hotel">
+      <div className="hotel__cover">
+        <span className="hotel__kind">{KINDS[d.kind ?? "hotel"] ?? "Отель"}{d.district ? ` · ${d.district}` : ""}</span>
+        <div className="hotel__badges">
+          {d.to_beach_m != null && <span className="hotel__badge"><Waves size={14} /> до моря {distance(d.to_beach_m)}</span>}
+          {d.to_lift_m != null && <span className="hotel__badge"><CableCar size={14} /> подъёмник {distance(d.to_lift_m)}</span>}
+        </div>
+      </div>
+      <div className="hotel__head">
+        <div className="hotel__name">
+          <b>{hotelName(item)}</b>
+          <Stars n={d.stars} />
+          {d.address && <small><MapPin size={12} /> {d.address}</small>}
+          {d.district_note && <small>{d.district_note}</small>}
+        </div>
+        {!!d.rating && (
+          <div className="rating">
+            <div className="rating__text"><b>{ratingLabel(d.rating)}</b></div>
+            <span className="rating__flag">{decimal(d.rating)}</span>
+          </div>
+        )}
+      </div>
+      <div className="hotel__room">
+        <div>
+          <b>{d.room}</b>
+          <small>{day(item.start_at)} – {day(item.end_at)}</small>
+        </div>
+        <ul className="hotel__perks">
+          <li className={d.meal && d.meal !== "RO" ? "is-good" : ""}><Utensils size={14} /> {MEALS[d.meal ?? ""] ?? d.meal}</li>
+          <li className={free ? "is-good" : ""}>
+            <RotateCcw size={14} /> {free ? `Беспл. отмена до ${day(d.free_cancel_until ?? undefined)}` : "Невозвратный тариф"}
+          </li>
+        </ul>
+        <div className="hotel__price">
+          {demo && <span className="demo" title={d.price_note}>демо-цена</span>}
+          <b>{rub(item.price_rub)}</b>
+          <small>за проживание</small>
+        </div>
+      </div>
+      {(d.website || d.osm_url) && (
+        <div className="hotel__source">
+          {d.website && (
+            <a href={d.website.startsWith("http") ? d.website : `https://${d.website}`} target="_blank" rel="noreferrer">
+              Сайт отеля <ExternalLink size={13} />
+            </a>
+          )}
+          {d.osm_url && (
+            <a href={d.osm_url} target="_blank" rel="noreferrer" title="Данные об отеле © участники OpenStreetMap, ODbL">
+              На карте · © OpenStreetMap <ExternalLink size={13} />
+            </a>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Hotel({ item }: { item: BundleItem }) {
   const d = item.details ?? {};
-  const name = item.title.replace(/\s*\d★$/, "");
   return (
-    <Row icon={<BedDouble size={16} />} price={item.price_rub}>
-      <b>{name} <span className="stars" aria-label={`${d.stars} звезды`}>{Array.from({ length: d.stars ?? 0 }, (_, i) => <Star key={i} size={11} />)}</span></b>
-      <span>{d.room} · {MEALS[d.meal ?? ""] ?? d.meal}{d.rating ? ` · рейтинг ${d.rating}` : ""}</span>
-      <small>
-        {day(item.start_at)} – {day(item.end_at)}
-        {d.to_beach_m != null ? ` · до пляжа ${d.to_beach_m} м` : ""}
-        {d.cancellation === "free" ? ` · бесплатная отмена до ${day(d.free_cancel_until ?? undefined)}` : " · невозвратный"}
-      </small>
+    <Row icon={<BedDouble size={16} />}>
+      <b>Заселение {day(item.start_at)} с {d.checkin_time ?? clock(item.start_at)}</b>
+      <small>выезд {day(item.end_at)} до {d.checkout_time ?? clock(item.end_at)}</small>
     </Row>
   );
 }

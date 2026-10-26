@@ -13,6 +13,7 @@ WORKDIR /app
 COPY mcp/travel_mcp ./travel_mcp
 COPY data/seed ./data/seed
 COPY data/climate.json ./data/climate.json
+COPY data/hotels ./data/hotels
 USER app
 EXPOSE 8002
 CMD ["python", "-m", "travel_mcp.server"]

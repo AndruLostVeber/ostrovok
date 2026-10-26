@@ -116,5 +116,19 @@
    "expect_pick": "comfort"},
   {"id": "pick_on_options", "query": "К морю в ноябре из Москвы на неделю вдвоём",
    "persona": {}, "expect": {"trip_type": "beach", "month": 11},
-   "pick_text": "давай оптимальный, оформляй", "expect_pick": "balanced"}
+   "pick_text": "давай оптимальный, оформляй", "expect_pick": "balanced"},
+  {"id": "sochi_family_july", "query": "В Сочи в июле с ребёнком 5 лет, у моря, недорого, из Москвы на неделю",
+   "persona": {}, "expect": {"month": 7, "children_ages": [5], "origin_city": "MOW", "nights": 7},
+   "expect_destination": "AER", "expect_district_in": ["Адлер", "Сириус (Имеретинка)", "Дагомыс", "Лазаревское"],
+   "expect_sea_within_m": 500},
+  {"id": "sochi_nightlife_aug", "query": "Хотим тусоваться и вкусно есть в Сочи в августе, вдвоём из Питера, 5 ночей",
+   "persona": {}, "expect": {"month": 8, "origin_city": "LED", "nights": 5, "adults": 2},
+   "expect_destination": "AER", "expect_district_in": ["Центр Сочи"]},
+  {"id": "sochi_seniors_sept", "query": "Спокойный отдых у моря в Сочи в сентябре с пожилыми родителями, из Москвы, 10 ночей",
+   "persona": {}, "expect": {"month": 9, "origin_city": "MOW", "nights": 10},
+   "expect_destination": "AER", "expect_district_in": ["Хоста и Мацеста", "Дагомыс", "Лазаревское", "Сириус (Имеретинка)"]},
+  {"id": "krp_ski_feb", "query": "Кататься на лыжах в Красной Поляне в феврале вдвоём, отель у подъёмника, из Москвы на неделю",
+   "persona": {}, "expect": {"trip_type": "mountains", "month": 2, "origin_city": "MOW", "nights": 7, "adults": 2,
+                             "interests": ["near_lift"]},
+   "expect_destination": "KRP", "expect_district_in": ["Роза Хутор", "Эсто-Садок и Горки Город"], "expect_lift_within_m": 700}
 ]

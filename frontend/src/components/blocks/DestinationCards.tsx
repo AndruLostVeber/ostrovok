@@ -54,7 +54,7 @@ export function DestinationCards({ items, rejected, active, selectedId, nights, 
                   </div>
                   {active && (
                     <button type="button" className="btn btn--primary" onClick={() => onSelect(d.destination_id)}>
-                      Собрать поездку
+                      Показать варианты
                     </button>
                   )}
                   {chosen && !active && <span className="badge badge--brand">Выбрано</span>}
@@ -76,7 +76,10 @@ export function DestinationCards({ items, rejected, active, selectedId, nights, 
           )}
         </div>
       )}
-      <p className="source">Погода — средние за этот месяц по Open-Meteo, 2023–2025. Цены синтетические.</p>
+      <p className="source">
+        Погода — средние за этот месяц по Open-Meteo, 2023–2025. Отели — OpenStreetMap, цены и наличие — демо;
+        перелёты и трансферы синтетические.
+      </p>
     </div>
   );
 }

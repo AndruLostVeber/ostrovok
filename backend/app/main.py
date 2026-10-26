@@ -19,7 +19,8 @@ log = logging.getLogger("backend")
 app = FastAPI(title="backend", version="0.1.0")
 
 AGENT_MODE = os.getenv("AGENT_MODE", "live")
-DATA_NOTICE = ("Отели, билеты и цены синтетические. Погода — реальные средние Open-Meteo за 2023–2025. "
+DATA_NOTICE = ("Отели настоящие (© участники OpenStreetMap, ODbL), их цены и наличие — демо. Перелёты и трансферы "
+               "синтетические. Погода — реальные средние Open-Meteo за 2023–2025. "
                "Оплата имитируется.")
 _last_llm_mode = {"value": "none"}
 # один ход на сессию за раз: двойной клик не должен запускать два хода поверх одного состояния
