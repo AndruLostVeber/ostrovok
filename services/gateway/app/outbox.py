@@ -17,7 +17,7 @@ async def drain_one(store):
             if not store.delivery_live(row):
                 store.ack_outbox(row['id'])
                 return True
-            # Legacy Remember rows did not carry a complete brief snapshot.
+            # Старые Remember-события не содержали полный снимок брифа.
             if row['topic']=='memory.Remember':
                 import json
                 payload = json.loads(row['payload'].get('payload_json') or '{}')

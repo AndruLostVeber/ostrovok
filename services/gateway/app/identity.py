@@ -1,4 +1,4 @@
-"""Opaque browser identity. The client never chooses a server user id."""
+"""Непрозрачная идентификация браузера: user_id назначает только сервер."""
 from contextvars import ContextVar
 from fastapi import HTTPException
 

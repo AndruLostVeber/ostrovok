@@ -95,7 +95,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
           placeholder="без ограничений" onChange={(e) => set("budget_rub", e.target.value ? Number(e.target.value) : null)} />
       </Field>
 
-      <Field label="Тип отдыха">
+      <Field field="trip_type" label="Тип отдыха">
         <div className="segmented" role="radiogroup">
           {TRIP_TYPES.map((tt) => (
             <button key={tt.id} type="button" role="radio" aria-checked={draft.trip_type === tt.id}
@@ -127,7 +127,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
         <div className="toggles">
           <label className="toggle"><input type="checkbox" checked={draft.pets} onChange={(e) => set("pets", e.target.checked)} /> С питомцем</label>
           <label className="toggle"><input type="checkbox" checked={!!draft.visa_free_only} onChange={(e) => set("visa_free_only", e.target.checked)} /> Без визы</label>
-          <label className="toggle"><input type="checkbox" checked={draft.transport === "none"} onChange={(e) => set("transport", e.target.checked ? "none" : "included")} /> Только отель, дорога своя</label>
+          <label className="toggle" data-plan-field="transport_owner"><input type="checkbox" checked={draft.transport === "none"} onChange={(e) => set("transport", e.target.checked ? "none" : "included")} /> Только отель, дорога своя</label>
         </div>
       </div>
 

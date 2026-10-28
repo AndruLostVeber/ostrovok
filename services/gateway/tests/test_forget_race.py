@@ -1,4 +1,4 @@
-"""Real PostgreSQL connections: Forget must wait for already-claimed RPCs."""
+"""Настоящие соединения PostgreSQL: Forget ждёт уже начатые RPC."""
 import asyncio
 import json
 import uuid
@@ -9,8 +9,8 @@ from app.identity import current_user
 
 
 def test_inflight_and_claimed_outbox_cannot_resurrect_forgotten_user(monkeypatch):
-    # The shared rollback fixture cannot test session-level locks. Use committed
-    # records in the isolated gateway track database, with per-test identifiers.
+    # Общая rollback-фикстура не проверяет блокировки уровня соединения.
+    # В отдельной БД трека используем закоммиченные записи с уникальными ID.
     monkeypatch.setattr(storage,'TEST_CONNECTION',None)
     store=storage.Store();monkeypatch.setattr(main,'STORE',store)
     uid=store.new_user();s=store.new_session(user_id=uid)
@@ -32,7 +32,7 @@ def test_inflight_and_claimed_outbox_cannot_resurrect_forgotten_user(monkeypatch
         request=Request({'type':'http','method':'DELETE','path':'/api/me','headers':[]});request.state.user_id=uid
         token=current_user.set(uid)
         deleting=asyncio.create_task(main.forget_me(request));current_user.reset(token)
-        # An exclusive waiter is visible in pg_locks while the shared RPC holds it.
+        # Ожидание exclusive lock видно в pg_locks, пока RPC держит shared lock.
         waiting=False
         for _ in range(100):
             with store.transaction() as c:
@@ -43,14 +43,14 @@ def test_inflight_and_claimed_outbox_cannot_resurrect_forgotten_user(monkeypatch
         release.set();assert await sending
         assert (await asyncio.wait_for(deleting,3))=={'forgotten':True}
         assert not external and not store.user_exists(uid) and store.get_session(s['id']) is None
-        # A second worker may have claimed this row before Forget and only now
-        # acquire the shared lock. It must re-check existence before any RPC.
+        # Второй worker мог забрать строку до Forget и лишь сейчас получить shared lock.
+        # Перед RPC он должен повторно проверить существование строки.
         row=claimed[0]
         monkeypatch.setattr(store,'claim_outbox',lambda:row)
         await outbox.drain_one(store)
         assert not external
         assert not store.delivery_live(row)
-        # No everlasting tombstone is needed; a genuinely new user can work.
+        # Постоянная tombstone не нужна; новый пользователь может работать.
         with store.transaction() as c:
             c.execute(delete(m.users).where(m.users.c.id==request.state.user_id))
     try:

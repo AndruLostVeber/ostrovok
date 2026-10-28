@@ -43,8 +43,8 @@ class LeaseLost(Exception):
 class Store:
     def __init__(self,url=None):
         self.engine = engine(url or os.getenv('GATEWAY_DATABASE_URL') or os.environ['DATABASE_URL'])
-        # Long-held advisory locks must not exhaust the pool used by short CAS
-        # transactions; otherwise active turns can wait for their own pool slots.
+        # Долгие advisory-блокировки используют отдельные соединения: занятый пул
+        # не должен мешать коротким CAS-транзакциям активных ходов.
         self.locks = create_engine(self.engine.url,poolclass=NullPool,connect_args={'connect_timeout':2})
 
     @contextmanager
@@ -73,9 +73,9 @@ class Store:
 
     @asynccontextmanager
     async def user_lock(self,uid,*,exclusive=False,sid=None):
-        # Session-level advisory locks cover the RPC, including a concurrent Forget.
-        # Acquisition runs off the event loop: an exclusive waiter must not prevent
-        # an in-flight shared holder from finishing its awaited network call.
+        # Блокировка уровня соединения охватывает RPC и конкурентный Forget.
+        # Ожидание вынесено из цикла событий: ожидающий exclusive lock не мешает
+        # текущему владельцу shared lock закончить сетевой вызов.
         if TEST_CONNECTION is not None:
             yield
             return
@@ -140,7 +140,7 @@ class Store:
 
     def copy_basket(self,source_sid,bundle_id,uid,*,sid=None):
         target = sid or 's_'+uuid.uuid4().hex
-        # The caller supplies a tenant-scoped deterministic idempotency target.
+        # Вызывающий код задаёт детерминированный sid, изолированный по пользователю.
         copy_hash = hashlib.sha256((source_sid+':'+bundle_id).encode()).hexdigest()
         existing = self.get_session(target)
         if existing is not None:
@@ -268,7 +268,7 @@ class Store:
             return c.execute(select(m.idempotency_keys.c.response).where(m.idempotency_keys.c.key==key,
                 m.idempotency_keys.c.session_id==sid,m.idempotency_keys.c.request_hash==digest)).scalar_one_or_none()
 
-    def commit_turn(self,session,event,key,owner,response,messages,guards,*,change=True,order=None,preference=None):
+    def commit_turn(self,session,event,key,owner,response,messages,guards,*,change=True,order=None,preference=None,preference_details=None):
         sid = session['id']
         with self.transaction() as c:
             c.execute(text('select pg_advisory_xact_lock(hashtext(:key))'),{'key':'stream:'+sid})
@@ -297,12 +297,13 @@ class Store:
                 self.enqueue(c,'memory.Append',{'session_id':sid,'message_id':msg['id'],'role':msg['role'],
                     'text':msg['text'],'at':msg['created_at'],'user_id':session.get('user_id') or '','schema_version':'1'})
             if preference:
-                event_id = uuid.uuid4().hex
-                self.enqueue(c,'memory.Remember',{'user_id':session.get('user_id') or '', 'event_id':event_id,
-                    'kind':preference,'payload_json':json.dumps({'action':(event.get('action') or {}).get('type') or ('select_bundle' if event['kind']=='cart' else event['kind']),
-                        'brief':session['state']['brief'],'chosen_bundle':(session.get('cart') or {}).get('bundle'),
-                        'stage':session['state']['stage']},ensure_ascii=False),
-                    'session_id':sid,'schema_version':'1'})
+                snapshot = {'action':(event.get('action') or {}).get('type') or ('select_bundle' if event['kind']=='cart' else event['kind']),
+                    'brief':session['state']['brief'],'chosen_bundle':(session.get('cart') or {}).get('bundle'),
+                    'stage':session['state']['stage']}
+                for extra in preference_details or [{}]:
+                    self.enqueue(c,'memory.Remember',{'user_id':session.get('user_id') or '', 'event_id':uuid.uuid4().hex,
+                        'kind':preference,'payload_json':json.dumps({**snapshot,**extra},ensure_ascii=False),
+                        'session_id':sid,'schema_version':'1'})
             for direction,verdict in guards:
                 c.execute(insert(m.guard_events).values(id=uuid.uuid4().hex,session_id=sid,
                     message_id=next((msg['id'] for msg in messages if msg['role']==('user' if direction=='in' else 'agent')),None),

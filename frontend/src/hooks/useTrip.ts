@@ -153,7 +153,7 @@ export function useTrip() {
       try {
         const step = JSON.parse((event as MessageEvent).data) as { node: string; summary: string; turn_id?: string; version?: number };
         if (typeof step.summary === "string" && step.version === tripRef.current?.version) setSteps((previous) => [...previous.slice(-19), step]);
-      } catch { /* reconnect uses Last-Event-ID; malformed events are ignored */ }
+      } catch { /* При переподключении используется Last-Event-ID; неверное событие пропускаем. */ }
     });
     source.addEventListener("final", (event) => {
       const result = JSON.parse((event as MessageEvent).data) as TurnResponse;
@@ -169,7 +169,7 @@ export function useTrip() {
 
   const forget = () => run("start", async () => {
     await api.forget();
-    try { localStorage.removeItem(SESSION_KEY); } catch { /* private browsing */ }
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* Приватный режим браузера. */ }
     setMessages([]); setTrip(undefined); tripRef.current = undefined;
     setCart(undefined); setOrder(undefined); setSessionId(undefined);
     const r = await api.createSession();
