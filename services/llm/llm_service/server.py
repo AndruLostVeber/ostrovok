@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator, ValidationError
 from common.grpc import SCHEMA_VERSION, deadline as call_deadline, serve, session_id, user_id
 from common.generated import llm_pb2 as pb, llm_pb2_grpc as rpc
 from llm_service import provider
+from llm_service.strict_json import loads as strict_loads
 from llm_service.runtime import Runtime, RequestBudget, QuotaExceeded, positive
 
 TASKS = {"parse", "explain", "answer", "compact", "critic", "guard"}
@@ -31,7 +32,7 @@ def models(task):
 def validator(raw):
     if not raw:
         return None
-    schema = json.loads(raw)
+    schema = strict_loads(raw)
     def refs(value):
         if isinstance(value, dict):
             for key, child in value.items():
@@ -53,7 +54,7 @@ def schema_ok(text, check):
         return True
     try:
         # Строгий JSON: markdown/исправления не скрывают провал схемы.
-        check.validate(json.loads(text))
+        check.validate(strict_loads(text))
         return True
     except (ValueError, ValidationError):
         return False

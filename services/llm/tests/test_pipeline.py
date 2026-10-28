@@ -431,3 +431,107 @@ def test_non_text_draft_is_a_validation_failure_and_can_be_corrected(replies,mon
     queue.extend([None,"ok"])
     result = run(Service(Runtime(RedisStub())),request("explain"))
     assert result.model == "strong" and result.text == "ok" and result.attempts == 2
+
+
+NONSTANDARD_JSON_RESPONSES = [
+    '{"value":NaN}',
+    '{"value":Infinity}',
+    '{"value":-Infinity}',
+    '{"value":1e309}',
+    '{"value":-1e309}',
+    '{"value":1,"value":2}',
+    r'{"value":1,"\u0076alue":2}',
+    '{"value":{"nested":NaN}}',
+]
+
+
+@pytest.mark.parametrize("draft", NONSTANDARD_JSON_RESPONSES)
+def test_strict_json_draft_failure_invokes_strong(draft, replies, monkeypatch):
+    queue,calls = replies
+    monkeypatch.setenv("LLM_MODEL_STRONG","strong")
+    # Широкая схема намеренно не ограничивает value: проверяем именно JSON-loader.
+    queue.extend([draft,'{"value":2}'])
+    result = run(Service(Runtime(RedisStub())),request(json_schema='{"type":"object"}'))
+    assert [call[0] for call in calls] == ["fast","strong"]
+    assert result.text == '{"value":2}' and result.model == "strong" and result.attempts == 2
+
+
+@pytest.mark.parametrize("raw", [
+    '{"type":"number","minimum":NaN}',
+    '{"type":"number","minimum":Infinity}',
+    '{"type":"number","minimum":-Infinity}',
+    '{"type":"number","minimum":1e309}',
+    '{"type":"number","minimum":-1e309}',
+    '{"type":"number","minimum":0,"minimum":1}',
+    r'{"type":"number","minimum":0,"\u006dinimum":1}',
+    '{"type":"object","properties":{"x":{"minimum":NaN}}}',
+])
+def test_grpc_rejects_nonstandard_json_schema_before_provider(raw, replies):
+    queue,calls = replies
+    with running_service(rpc.add_LlmServicer_to_server,Service(Runtime(RedisStub()))) as target:
+        async def scenario():
+            async with channel(target,retries=False) as conn:
+                with pytest.raises(grpc.aio.AioRpcError) as error:
+                    await rpc.LlmStub(conn).Complete(request(json_schema=raw),timeout=2)
+                assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+        asyncio.run(scenario())
+    assert not calls
+
+
+@pytest.mark.parametrize("invalid", NONSTANDARD_JSON_RESPONSES)
+def test_invalid_json_cached_response_is_a_miss(invalid,replies):
+    queue,calls = replies
+    queue.extend(['{"value":1}','{"value":2}'])
+    redis = RedisStub()
+    service = Service(Runtime(redis))
+    async def scenario():
+        req = request(json_schema='{"type":"object"}')
+        assert not (await service.run(req,validator(req.json_schema),time.monotonic()+5)).cached
+        key = next(iter(redis.expiries))
+        redis.values[key] = json.dumps({"text":invalid,"model":"fast"})
+        result = await service.run(req,validator(req.json_schema),time.monotonic()+5)
+        assert not result.cached and result.text == '{"value":2}' and result.attempts == 1
+        assert service.runtime.redis_ok is True
+    asyncio.run(scenario())
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("invalid", [
+    '{"text":"{}","model":"fast","unexpected":NaN}',
+    '{"text":"{}","model":"fast","unexpected":Infinity}',
+    '{"text":"{}","model":"fast","unexpected":1e309}',
+    '{"text":"{}","text":"{}","model":"fast"}',
+    r'{"text":"{}","\u0074ext":"{}","model":"fast"}',
+])
+def test_nonstandard_cache_envelope_is_a_miss_not_a_redis_outage(invalid,replies,caplog):
+    queue,calls = replies
+    queue.extend(['{}','{}'])
+    redis = RedisStub()
+    service = Service(Runtime(redis))
+    async def scenario():
+        req = request()
+        await service.run(req,None,time.monotonic()+5)
+        redis.values[next(iter(redis.expiries))] = invalid
+        result = await service.run(req,None,time.monotonic()+5)
+        assert not result.cached and result.text == '{}'
+        assert service.runtime.redis_ok is True
+    asyncio.run(scenario())
+    assert len(calls) == 2
+    assert "redis_cache_invalid" in caplog.text and "redis_unavailable" not in caplog.text
+    assert "unexpected" not in caplog.text
+
+
+def test_strict_json_loader_preserves_finite_numbers_and_unique_decoded_keys():
+    from llm_service.strict_json import loads
+    value = loads('{"amount":9223372036854775807,"temperature":1e308,"nested":{"ok":true}}')
+    assert value["amount"] == 9223372036854775807 and value["temperature"] == 1e308
+    assert value["nested"] == {"ok":True}
+
+
+@pytest.mark.parametrize("value",[float("nan"),float("inf"),float("-inf")])
+def test_cache_writer_does_not_store_nonfinite_values(value,caplog):
+    redis = RedisStub()
+    runtime = Runtime(redis)
+    asyncio.run(runtime.put("test-cache",{"value":value}))
+    assert not redis.values
+    assert "redis_cache_invalid" in caplog.text

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
+from llm_service.strict_json import loads as strict_loads
 
 log = logging.getLogger("llm.runtime")
 
@@ -59,10 +60,15 @@ class Runtime:
             return None
         try:
             value = await client.get(key)
-            self.availability(True)
-            return json.loads(value) if value else None
         except Exception:
             self.availability(False)
+            return None
+        self.availability(True)
+        try:
+            return strict_loads(value) if value else None
+        except (ValueError, TypeError):
+            # Повреждённый кэш — промах; доступность Redis от формата значения не зависит.
+            log.warning("redis_cache_invalid")
             return None
 
     async def put(self, key, value):
@@ -70,7 +76,12 @@ class Runtime:
         if client is None:
             return
         try:
-            await client.set(key, json.dumps(value, ensure_ascii=False), ex=3600)
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        except (ValueError, TypeError):
+            log.warning("redis_cache_invalid")
+            return
+        try:
+            await client.set(key, encoded, ex=3600)
             self.availability(True)
         except Exception:
             self.availability(False)
