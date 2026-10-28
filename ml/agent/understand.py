@@ -44,7 +44,7 @@ PROMPT = """Ты — модуль разбора запросов ассисте
 - min_sea_c, min_air_c — только если названа температура воды или воздуха.
 - max_travel_hours — «без долгих перелётов» = 6, «недалеко» = 4, «не больше N часов» = N.
 - visa_free_only — true, если просят без визы.
-- destination — город или страна, если человек выбирает конкретное место («давай Хургаду», «покажи лучше Дубай»).
+- destination — город, страна или регион, если человек называет место («давай Хургаду», «покажи лучше Дубай», «в Татарстан», «на Красное море», «в Юго-Восточную Азию»). Пиши как сказано, не заменяй регион городом.
 - change_destination — "country", если просит другую страну («давай другую страну»); "place", если просто другое место («не нравится, что ещё есть?»).
 - exclude — список городов или стран, которые человек не хочет («только не Египет», «кроме Турции»).
 - pick — если человек просит сразу выбрать или забронировать вариант: "cheapest" («бронируй самое дешёвое»), "balanced" («давай оптимальный»), "comfort" («берём самый комфортный»). «Самое дешёвое» здесь — выбор варианта, а не бюджет.
@@ -82,6 +82,7 @@ class Understood(BaseModel):
     max_travel_hours: float | None = Field(None, gt=0, le=48)
     visa_free_only: bool | None = None
     destination: str | None = None
+    place_guess: str | None = None  # только правила: «в турцию» с маленькой буквы — проверит каталог
     change_destination: Literal["country", "place"] | None = None
     exclude: list[str] | None = None
     interests: list[str] | None = None
@@ -134,6 +135,7 @@ class Result:
     assumed: dict = field(default_factory=dict)     # принято по умолчанию
     notes: list[str] = field(default_factory=list)  # что сказать пользователю
     destination: str | None = None
+    place_guess: str | None = None                    # «в турцию» — место, если найдётся в каталоге целиком
     change_destination: str | None = None             # "country" | "place"
     exclude: list[str] = field(default_factory=list)
     pick: str | None = None                           # «сразу бронируй самое дешёвое» → cheapest
@@ -220,7 +222,8 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
         u = _from_rules(text, brief)
 
     data = u.model_dump(exclude_none=True)
-    res = Result(destination=data.pop("destination", None), change_destination=data.pop("change_destination", None),
+    res = Result(destination=data.pop("destination", None), place_guess=data.pop("place_guess", None),
+                 change_destination=data.pop("change_destination", None),
                  exclude=data.pop("exclude", []), pick=data.pop("pick", None), question=bool(data.pop("question", False)),
                  cheaper=rules.parse_cheaper(text) and "budget_rub" not in data)
     if res.cheaper and res.pick == "cheapest":

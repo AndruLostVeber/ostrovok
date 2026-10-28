@@ -25,7 +25,7 @@ def health() -> dict:
 async def turn(req: AgentTurnRequest) -> AgentTurnResponse:
     initial = {"state": req.state.model_dump(), "event": req.event.model_dump(), "messages": [], "trace": [],
                "next": "", "replan": False, "history": [h.model_dump() for h in req.history], "notes": [],
-               "want": None, "exclude_names": [], "question": None}
+               "want": None, "guess": None, "exclude_names": [], "question": None}
     try:
         result = await GRAPH.ainvoke(initial)
         if result["notes"] and result["messages"]:

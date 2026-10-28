@@ -160,7 +160,8 @@ def _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c
             reasons.append("нужна виза заранее")
         if reasons:
             rejected.append({"destination_id": dest["id"], "city": dest["city"], "country": dest["country"],
-                             "aliases": dest.get("aliases", []), "reason": "; ".join(reasons)})
+                             "aliases": dest.get("aliases", []), "regions": dest.get("regions", []),
+                             "reason": "; ".join(reasons)})
             continue
         est_total = min_trip_price(origin_id, dest["id"], day, nights, adults, children, pets)
         if est_total is None:  # на эти даты нет отелей или рейсов — грубая оценка по справочнику
@@ -168,7 +169,7 @@ def _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c
                             + (2 * _ticket_rub(origin, dest) * pax if origin else 0))
         items.append({
             "destination_id": dest["id"], "city": dest["city"], "country": dest["country"], "tags": dest["tags"],
-            "aliases": dest.get("aliases", []), "climate": climate,
+            "aliases": dest.get("aliases", []), "regions": dest.get("regions", []), "climate": climate,
             "travel": {"mode": "flight", "hours": hours, "stops": stops} if origin else None,
             "visa": visa, "price_level": dest["price_level"], "est_total_rub": est_total,
         })
