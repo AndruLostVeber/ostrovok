@@ -303,7 +303,27 @@ def test_refresh_rechecks_live_breaker_then_resumes_after_cooldown(monkeypatch,t
         flights.prefetch(tmp_path,[('MOW','AER',date.fromisoformat(DAY))])
         flights.refresh(tmp_path,'MOW','AER',date.fromisoformat(DAY))
         assert calls==[]
-        monkeypatch.setattr(store,'stamp',lambda value=None:datetime.fromisoformat(value) if isinstance(value,str) else value or now+timedelta(hours=2))
+        probe_time=[now+timedelta(minutes=59)]
+        monkeypatch.setattr(store,'stamp',lambda value=None:datetime.fromisoformat(value) if isinstance(value,str) else value or probe_time[0])
+        assert store.circuit_open('travelpayouts','flight',db)
+        flights.refresh(tmp_path,'MOW','AER',date.fromisoformat(DAY))
+        assert calls==[]
+        probe_time[0]=now+timedelta(hours=1,seconds=1)
         assert not store.circuit_open('travelpayouts','flight',db)
         flights.refresh(tmp_path,'MOW','AER',date.fromisoformat(DAY))
         assert calls==[('MOW','AER',date.fromisoformat(DAY))]
+
+
+def test_transport_failure_never_counts_as_successful_empty_snapshot(monkeypatch):
+    monkeypatch.setenv('FLIGHTS_SOURCE','auto')
+    monkeypatch.setenv('TRAVELPAYOUTS_LIVE','on')
+    monkeypatch.setenv('AVIASALES_TOKEN','fixture')
+    calls=[]
+    monkeypatch.setattr(flights,'fetch_day',lambda *a:calls.append(a) or None)
+    result=catalog.search_transport('MOW','KZN',DAY,7,2)
+    assert result['outbound'] and result['return']
+    with store.connect().transaction() as connection:
+        statuses=list(connection.execute(select(models.source_fetch.c.status).where(
+            models.source_fetch.c.source=='travelpayouts')).scalars())
+    assert statuses and set(statuses)=={'error'}
+    assert len(calls)==1, 'после отказа первого плеча breaker исключает второе'

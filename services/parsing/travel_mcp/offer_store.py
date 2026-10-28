@@ -432,6 +432,13 @@ def _circuit_state(recent,now):
     return {'circuit_open':opened,'circuit_until':until.isoformat() if opened else None}
 
 
+def last_status(store,source,kind,key):
+    with store.transaction() as connection:
+        return connection.execute(select(m.source_fetch.c.status).where(
+            m.source_fetch.c.source==source,m.source_fetch.c.kind==kind,m.source_fetch.c.request_key==key)
+            .order_by(m.source_fetch.c.fetched_at.desc()).limit(1)).scalar_one_or_none()
+
+
 def circuit_open(source,kind,store=None):
     """Живой суточный breaker, без кэша рейтинга одного пользовательского хода.
 

@@ -244,6 +244,8 @@ def search_transport(origin_id: str, destination_id: str, date_out: str, nights:
         params = dict(origin_id=src['id'],destination_id=dst['id'],day=journey_day.isoformat(),pax=pax)
         segments = []
         for definition in sources.plan_sources('flight',dst,src,store):
+            if definition.id=='travelpayouts' and offer_store.circuit_open('travelpayouts','flight',store):
+                continue
             if flights.source()=='aviasales' and definition.id=='synthetic':
                 continue  # явно выбранный режим только реальных билетов
             def fetch(definition=definition):

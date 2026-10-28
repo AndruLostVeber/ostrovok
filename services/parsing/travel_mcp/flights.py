@@ -166,7 +166,7 @@ def booking_url(row: dict, src: dict, dst: dict, day: date, adults: int = 1) -> 
 
 
 def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
-             fallback_min: int, limit: int = 3) -> list[dict]:
+             fallback_min: int, limit: int = 3) -> list[dict] | None:
     """Реальные рейсы маршрута на дату в формате каталога. Пусто — зовущий берёт генератор."""
     if source() == "synthetic":
         return []
@@ -179,6 +179,10 @@ def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
         rows = offer_store.segments(conn,origin,destination,day,limit=limit)
         if not rows and live_enabled():
             rows = offer_store.stale_segments(conn,origin,destination,day,limit)
+            if not rows and (offer_store.circuit_open('travelpayouts','flight',conn) or
+                    offer_store.last_status(conn,'travelpayouts','flight',
+                        offer_store.request_key(origin,destination,'day:'+day.isoformat()))=='error'):
+                return None  # Ошибка источника не является успешной пустой выдачей PA1.
 
     out = []
     for row in rows:
