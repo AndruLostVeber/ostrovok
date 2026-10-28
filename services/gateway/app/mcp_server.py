@@ -35,33 +35,34 @@ def _compact(resp: dict) -> dict:
     return out
 
 
-async def _turn(event, session_id=None):
-    from app.main import _session, _session_locks, _turn as run_turn
+async def _turn(event,session_id=None,idempotency_key=None):
+    import uuid
+    from app.turns import run_turn
     from app.store import STORE
     if session_id is None:
-        session = STORE.new_session()
-        session_id = session["id"]
-    async with _session_locks[session_id]:
-        session = _session(session_id)
-        if event.get("text"):
-            STORE.add_message(session, "user", event["text"])
-        reply = await run_turn(session, event)
-    return {"session_id": session_id, **_compact(reply)}
+        if not idempotency_key:
+            raise ValueError('нужен idempotency_key')
+        session_id = 's_'+uuid.uuid5(uuid.NAMESPACE_URL,'odin-mcp:'+idempotency_key).hex
+        STORE.new_session(session_id)
+    response = await run_turn(session_id,event,idempotency_key)
+    if response['status']>=400:
+        raise ValueError(response['body'].get('detail','ошибка хода'))
+    return {'session_id':session_id,'version':response['body']['version'],**_compact(response['body'])}
 
 
 @mcp.tool(annotations=STATEFUL)
-async def plan_trip(message: str, session_id: str | None = None) -> dict:
-    """Сообщение путешественника. Без session_id создаётся новая поездка."""
-    return await _turn({"kind": "message", "text": message}, session_id)
+async def plan_trip(message:str,idempotency_key:str,session_id:str | None=None)->dict:
+    """Сообщение путешественника. Для повтора используйте тот же idempotency_key."""
+    return await _turn({'kind':'message','text':message},session_id,idempotency_key)
 
 
 @mcp.tool(annotations=STATEFUL)
-async def select(session_id: str, destination_id: str | None = None, bundle_id: str | None = None) -> dict:
-    """Выбрать направление или пакет из последнего ответа в этой сессии."""
+async def select(session_id:str,idempotency_key:str,destination_id:str | None=None,bundle_id:str | None=None,version:int | None=None)->dict:
+    """Явно выбрать направление или положить пакет в корзину."""
     if bundle_id:
-        action = {"type": "select_bundle", "bundle_id": bundle_id}
+        action = {'type':'select_bundle','bundle_id':bundle_id}
     elif destination_id:
-        action = {"type": "select_destination", "destination_id": destination_id}
+        action = {'type':'select_destination','destination_id':destination_id}
     else:
-        raise ValueError("нужен destination_id или bundle_id")
-    return await _turn({"kind": "action", "action": action}, session_id)
+        raise ValueError('нужен destination_id или bundle_id')
+    return await _turn({'kind':'action','action':action,'version':version},session_id,idempotency_key)

@@ -63,8 +63,8 @@ export interface TripState extends Omit<GeneratedTripState, "destinations" | "bu
   destinations: DestinationCard[]; bundles: BundleCard[];
 }
 
-export interface TurnResponse { session_id: string; messages: ChatMessage[]; state: TripState; trace: TraceStep[] }
-export interface SessionView { session_id: string; messages: ChatMessage[]; state: TripState }
+export interface TurnResponse { version: number; session_id: string; messages: ChatMessage[]; state: TripState; trace: TraceStep[] }
+export interface SessionView { version: number; session_id: string; messages: ChatMessage[]; state: TripState }
 
 export interface Cart { session_id: string; bundle: BundleCard | null; total_rub: number; checks: ConnectionCheck[]; ready: boolean }
 export type PostPurchaseKind = "early_checkin" | "change_dates" | "add_transfer";

@@ -330,6 +330,12 @@
     }
   },
   "properties": {
+    "version": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Version",
+      "type": "integer"
+    },
     "stage": {
       "default": "brief",
       "enum": [

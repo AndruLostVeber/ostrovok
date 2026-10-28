@@ -29,11 +29,11 @@ async def scenario(base):
     async with Client(base + '/mcp') as mcp:
         tools = await mcp.list_tools()
         assert all('state' not in tool.input_schema['properties'] for tool in tools)
-        first = (await mcp.call_tool('plan_trip', {'message':MESSAGE})).data
+        first = (await mcp.call_tool('plan_trip', {'idempotency_key':str(uuid.uuid4()),'message':MESSAGE})).data
         sid = first['session_id']
-        second = (await mcp.call_tool('select', {'session_id':sid,
+        second = (await mcp.call_tool('select', {'session_id':sid,'idempotency_key':str(uuid.uuid4()),
             'destination_id':first['destinations'][0]['destination_id']})).data
-        third = (await mcp.call_tool('select', {'session_id':sid,'bundle_id':second['bundles'][1]['bundle_id']})).data
+        third = (await mcp.call_tool('select', {'session_id':sid,'idempotency_key':str(uuid.uuid4()),'bundle_id':second['bundles'][1]['bundle_id']})).data
         assert third['stage'] == 'cart'
         print('MCP: handshake, tools/list и путь до корзины через Gateway')
 

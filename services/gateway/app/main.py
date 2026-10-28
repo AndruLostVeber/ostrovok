@@ -1,222 +1,174 @@
-"""Бэкенд поездок: сессии, ход агента, корзина, заказы. Контракт — api/openapi.yaml."""
-
+"""Внешний REST/SSE/MCP. Все изменения состояния проходят run_turn."""
 import asyncio
-import logging
-import os
+import json
 import uuid
-from collections import defaultdict
+from contextlib import asynccontextmanager
 from typing import Literal
-
-import httpx
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
-
-from app import agent_client, mock_agent
-from app.store import STORE, now
-
+from fastapi import FastAPI,Header,HTTPException,Request
+from fastapi.responses import JSONResponse,StreamingResponse
+from pydantic import BaseModel,ConfigDict,Field
 from common.logging import configure
-configure()
-log = logging.getLogger("backend")
+from common.sanitize import clean_tree
+from app.store import STORE
+from app.turns import run_turn,session as _session,last_llm_mode
+from app import outbox
 from app.mcp_server import mcp
-mcp_app = mcp.http_app(path="/mcp")
-app = FastAPI(title="gateway", version="0.2.0", lifespan=mcp_app.lifespan)
+configure()
+mcp_app = mcp.http_app(path='/mcp')
 
-AGENT_MODE = os.getenv("AGENT_MODE", "live")
-DATA_NOTICE = ("Отели настоящие (© участники OpenStreetMap, ODbL), их цены и наличие — демо. Перелёты и трансферы "
-               "синтетические. Погода — реальные средние Open-Meteo за 2023–2025. "
-               "Оплата имитируется.")
-_last_llm_mode = {"value": "none"}
-# один ход на сессию за раз: двойной клик не должен запускать два хода поверх одного состояния
-_session_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+@asynccontextmanager
+async def lifespan(app):
+    async with mcp_app.lifespan(app):
+        task = asyncio.create_task(outbox.worker(STORE))
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+
+
+app = FastAPI(title='gateway',version='0.3.0',lifespan=lifespan)
 
 
 class UserMessageRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+    model_config = ConfigDict(extra='forbid')
+    text: str = Field(min_length=1,max_length=2000)
 
 
 class Action(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    type: Literal["answer_question", "skip_question", "select_destination", "select_bundle", "update_brief", "reset"]
+    model_config = ConfigDict(extra='forbid')
+    type: Literal['answer_question','skip_question','select_destination','select_bundle','update_brief','reset']
     question_id: str | None = None
     option_ids: list[str] | None = None
-    free_text: str | None = Field(None, max_length=500)
+    free_text: str | None = Field(None,max_length=500)
     destination_id: str | None = None
     bundle_id: str | None = None
     patch: dict | None = None
+    version: int | None = Field(None,ge=0)
 
 
 class AddToCartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     bundle_id: str
+    version: int | None = None
 
 
 class CheckoutRequest(BaseModel):
-    contact_name: str = Field(min_length=1, max_length=100)
-    payment_method: Literal["mock_card"]
+    model_config = ConfigDict(extra="forbid")
+    contact_name: str = Field(min_length=1,max_length=100)
+    payment_method: Literal['mock_card']
+    version: int | None = None
 
 
 class PostPurchaseRequestCreate(BaseModel):
-    kind: Literal["early_checkin", "change_dates", "add_transfer"]
-    comment: str = Field("", max_length=500)
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal['early_checkin','change_dates','add_transfer']
+    comment: str = Field('',max_length=500)
 
 
-POST_PURCHASE_NOTES = {
-    "early_checkin": "Запрос на ранний заезд передан в отель (имитация). Обычно отвечают за сутки до заезда.",
-    "change_dates": "Запрос на смену дат передан (имитация). Агент пересчитает разницу в цене, когда отель ответит.",
-    "add_transfer": "Трансфер добавлен к заказу (имитация): водитель встретит у выхода с табличкой.",
-}
+def reply(response,created=False):
+    return JSONResponse(clean_tree(response['body']),status_code=201 if created and response['status']==200 else response['status'])
 
 
-def _session(session_id: str) -> dict:
-    session = STORE.get_session(session_id)
-    if session is None:
-        raise HTTPException(404, "сессия не найдена")
-    return session
-
-
-async def _ask_agent(request: dict) -> dict:
-    if AGENT_MODE == "mock":
-        return mock_agent.turn(request)
-    try:
-        return await agent_client.turn(request)
-    except httpx.TimeoutException:
-        notice = "Агент не ответил за 60 секунд — показан заготовленный ответ"
-    except Exception as exc:
-        log.warning("агент недоступен: %r", exc)
-        notice = "Агент недоступен — показан заготовленный ответ"
-    reply = mock_agent.turn(request)
-    reply["messages"][0]["blocks"].insert(0, {"type": "notice", "level": "warn", "text": notice})
-    return reply
-
-
-async def _turn(session: dict, event: dict) -> dict:
-    """Один ход: агент (или мок) → сохранить состояние и сообщения."""
-    request = {"session_id": session["id"], "event": event, "state": session["state"],
-               "history": [{"role": m["role"], "text": m["text"]} for m in session["messages"][-10:]]}
-    reply = await _ask_agent(request)
-    _last_llm_mode["value"] = reply.get("llm_mode", "none")
-    session["state"] = reply["state"]
-
-    trace = reply.get("trace", [])
-    new_messages = []
-    for i, m in enumerate(reply["messages"]):
-        last = i == len(reply["messages"]) - 1
-        new_messages.append(STORE.add_message(session, "agent", m["text"], m.get("blocks", []),
-                                              trace if last else None))
-    if session["state"].get("selected_bundle_id") and session["state"]["stage"] == "cart":
-        await _put_in_cart(session, session["state"]["selected_bundle_id"])
-    STORE.save_session(session)
-    return {"session_id": session["id"], "messages": new_messages, "state": session["state"], "trace": trace}
-
-
-async def _put_in_cart(session: dict, bundle_id: str) -> dict:
-    bundle = next((b for b in session["state"]["bundles"] if b["bundle_id"] == bundle_id), None)
-    if bundle is None:
-        raise HTTPException(404, "пакет не найден среди предложенных")
-    result = {"ok": not any(c["status"] == "fail" for c in bundle["checks"]), "checks": bundle["checks"]}
-    if AGENT_MODE != "mock":
-        try:
-            result = await agent_client.validate(bundle, session["state"]["brief"])
-        except Exception as exc:
-            log.warning("проверка состыковок недоступна, беру проверки из пакета: %r", exc)
-    session["cart"] = {"session_id": session["id"], "bundle": bundle, "total_rub": bundle["total_rub"],
-                       "checks": result["checks"], "ready": result["ok"]}
-    session["state"]["selected_bundle_id"] = bundle_id
-    session["state"]["stage"] = "cart"
-    return session["cart"]
-
-
-@app.get("/health")
-def health() -> dict:
+@app.get('/health')
+def health():
     STORE.ping()
-    return {"status": "ok"}
+    return {'status':'ok'}
 
 
-@app.get("/api/meta")
-def meta() -> dict:
-    return {"agent_mode": AGENT_MODE, "llm_mode": _last_llm_mode["value"], "data_notice": DATA_NOTICE}
+@app.get('/api/meta')
+def meta():
+    from app.turns import AGENT_MODE
+    return {'agent_mode':AGENT_MODE,'llm_mode':last_llm_mode['value'],
+        'data_notice':'Отели OSM, цены и наличие — демо. Перелёты и трансферы синтетические. Оплата имитируется.'}
 
 
-@app.post("/api/sessions", status_code=201)
-async def create_session() -> dict:
-    session = STORE.new_session()
-    async with _session_locks[session["id"]]:
-        return await _turn(session, {"kind": "start"})
+@app.post('/api/sessions')
+async def create_session(idempotency_key: str | None = Header(None)):
+    key = idempotency_key or str(uuid.uuid4())
+    if not key or len(key)>200:
+        raise HTTPException(422,'неверный Idempotency-Key')
+    sid = 's_'+uuid.uuid5(uuid.NAMESPACE_URL,'odin-session:'+key).hex
+    STORE.new_session(sid)
+    return reply(await run_turn(sid,{'kind':'start'},key),created=True)
 
 
-@app.get("/api/sessions/{session_id}")
-def get_session(session_id: str) -> dict:
+@app.get('/api/sessions/{session_id}')
+def get_session(session_id:str):
     s = _session(session_id)
-    return {"session_id": s["id"], "messages": s["messages"], "state": s["state"]}
+    return clean_tree({'session_id':s['id'],'messages':s['messages'],'state':s['state'],'version':s['version']})
 
 
-@app.post("/api/sessions/{session_id}/messages")
-async def post_message(session_id: str, body: UserMessageRequest) -> dict:
-    async with _session_locks[session_id]:
-        session = _session(session_id)
-        STORE.add_message(session, "user", body.text)
-        return await _turn(session, {"kind": "message", "text": body.text})
-
-
-@app.post("/api/sessions/{session_id}/actions")
-async def post_action(session_id: str, action: Action) -> dict:
-    async with _session_locks[session_id]:
-        session = _session(session_id)
-        return await _turn(session, {"kind": "action", "action": action.model_dump(exclude_none=True)})
-
-
-@app.get("/api/sessions/{session_id}/cart")
-def get_cart(session_id: str) -> dict:
+@app.get('/api/sessions/{session_id}/state')
+def get_state(session_id:str,version:int | None=None):
     s = _session(session_id)
-    return s["cart"] or {"session_id": s["id"], "bundle": None, "total_rub": 0, "checks": [], "ready": False}
+    state = s['state'] if version is None else STORE.historical(session_id,version)
+    if state is None:
+        raise HTTPException(404,'версия не найдена')
+    return {'state':clean_tree(state),'version':state['version']}
 
 
-@app.post("/api/sessions/{session_id}/cart")
-async def add_to_cart(session_id: str, body: AddToCartRequest) -> dict:
-    async with _session_locks[session_id]:
-        session = _session(session_id)
-        cart = await _put_in_cart(session, body.bundle_id)
-        STORE.save_session(session)
-        return cart
+@app.get('/api/sessions/{session_id}/stream')
+async def stream(session_id:str,request:Request,last_event_id:int=Header(0),after:int=0):
+    _session(session_id)
+    async def events():
+        cursor = max(last_event_id,after)
+        ticks = 0
+        while not await request.is_disconnected():
+            rows = STORE.stream_since(session_id,cursor)
+            for row in rows:
+                cursor = row['id']
+                yield 'id: '+str(cursor)+'\nevent: '+row['kind']+'\ndata: '+json.dumps(clean_tree(row['payload']),ensure_ascii=False)+'\n\n'
+            if not rows:
+                if ticks%40==0:
+                    yield ': heartbeat\n\n'
+                await asyncio.sleep(.25)
+            ticks += 1
+    return StreamingResponse(events(),media_type='text/event-stream',headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
 
 
-@app.post("/api/sessions/{session_id}/checkout", status_code=201)
-async def checkout(session_id: str, body: CheckoutRequest) -> dict:
-    async with _session_locks[session_id]:
-        s = _session(session_id)
-        cart = s["cart"]
-        if not cart or not cart["bundle"]:
-            raise HTTPException(409, "корзина пуста")
-        if not cart["ready"]:
-            raise HTTPException(409, "состыковки не прошли проверку")
-        if s["state"].get("order_id"):
-            return STORE.get_order(s["state"]["order_id"])
-        order = {"order_id": f"o_{uuid.uuid4().hex[:8]}", "session_id": s["id"], "status": "paid_mock",
-                 "total_rub": cart["total_rub"], "bundle": cart["bundle"], "created_at": now(), "requests": [],
-                 "contact_name": body.contact_name}
-        STORE.save_order(order)
-        s["state"]["stage"], s["state"]["order_id"] = "ordered", order["order_id"]
-        STORE.save_session(s)
-        return order
+@app.post('/api/sessions/{session_id}/messages')
+async def post_message(session_id:str,body:UserMessageRequest,idempotency_key:str | None=Header(None)):
+    return reply(await run_turn(session_id,{'kind':'message','text':body.text},idempotency_key))
 
 
-@app.get("/api/orders/{order_id}")
-def get_order(order_id: str) -> dict:
+@app.post('/api/sessions/{session_id}/actions')
+async def post_action(session_id:str,action:Action,idempotency_key:str | None=Header(None)):
+    fields = action.model_dump(exclude_none=True)
+    version = fields.pop('version',None)
+    return reply(await run_turn(session_id,{'kind':'action','action':fields,'version':version},idempotency_key))
+
+
+@app.get('/api/sessions/{session_id}/cart')
+def get_cart(session_id:str):
+    s = _session(session_id)
+    return clean_tree(s['cart'] or {'session_id':s['id'],'bundle':None,'total_rub':0,'checks':[],'ready':False})
+
+
+@app.post('/api/sessions/{session_id}/cart')
+async def add_to_cart(session_id:str,body:AddToCartRequest,idempotency_key:str | None=Header(None)):
+    return reply(await run_turn(session_id,{'kind':'cart',**body.model_dump()},idempotency_key))
+
+
+@app.post('/api/sessions/{session_id}/checkout')
+async def checkout(session_id:str,body:CheckoutRequest,idempotency_key:str | None=Header(None)):
+    return reply(await run_turn(session_id,{'kind':'checkout',**body.model_dump()},idempotency_key))
+
+
+@app.get('/api/orders/{order_id}')
+def get_order(order_id:str):
     order = STORE.get_order(order_id)
     if order is None:
-        raise HTTPException(404, "заказ не найден")
-    return order
+        raise HTTPException(404,'заказ не найден')
+    return clean_tree(order)
 
 
-@app.post("/api/orders/{order_id}/requests", status_code=201)
-def create_request(order_id: str, body: PostPurchaseRequestCreate) -> dict:
+@app.post('/api/orders/{order_id}/requests')
+async def create_request(order_id:str,body:PostPurchaseRequestCreate,idempotency_key:str | None=Header(None)):
     order = get_order(order_id)
-    request = {"id": f"pr_{uuid.uuid4().hex[:8]}", "kind": body.kind, "status": "pending",
-               "comment": body.comment, "agent_note": POST_PURCHASE_NOTES[body.kind]}
-    order["requests"].append(request)
-    if body.kind == "change_dates":
-        order["status"] = "change_requested"
-    STORE.save_order(order)
-    return request
+    return reply(await run_turn(order['session_id'],{'kind':'post_purchase','order_id':order_id,
+        'request_kind':body.kind,'comment':body.comment},idempotency_key))
 
 
-app.mount("/", mcp_app)
+app.mount('/',mcp_app)

@@ -14,7 +14,7 @@ function readSaved(): string | null {
   }
 }
 
-/** Ссылка на готовую корзину: открывает эту поездку и кладёт пакет в корзину. */
+/** Ссылка открывает сохранённую поездку. Корзину меняет явный выбор пакета. */
 export function cartLink(bundleId: string, sessionId = readSaved()): string | null {
   if (!sessionId) return null;
   const q = new URLSearchParams({ trip: sessionId, bundle: bundleId });
@@ -37,8 +37,6 @@ function save(id: string) {
   }
 }
 
-let localSeq = 0;
-const localMessage = (text: string): ChatMessage => ({ id: `local_${++localSeq}`, role: "user", text, blocks: [] });
 
 export function useTrip() {
   const [sessionId, setSessionId] = useState<string>();
@@ -50,6 +48,8 @@ export function useTrip() {
   const [pending, setPending] = useState<PendingKind | null>(null);
   const [error, setError] = useState<string>();
   const started = useRef(false);
+  const tripRef = useRef<TripState | undefined>(undefined);
+  tripRef.current = trip;
 
   const refreshMeta = useCallback(() => {
     api.meta().then(setMeta).catch(() => undefined);
@@ -69,8 +69,14 @@ export function useTrip() {
   }, [refreshMeta]);
 
   const applyTurn = (r: TurnResponse) => {
-    setMessages((m) => [...m, ...r.messages]);
-    setTrip(r.state);
+    setMessages((m) => {
+      const known = new Set(m.map(x => x.id));
+      return [...m, ...r.messages.filter(x => !known.has(x.id))];
+    });
+    if (!tripRef.current || r.version >= tripRef.current.version) {
+      tripRef.current = r.state;
+      setTrip(r.state);
+    }
   };
 
   const syncCart = async (id: string, state: TripState) => {
@@ -105,13 +111,6 @@ export function useTrip() {
         setMessages(view.messages);
         setTrip(view.state);
         let state = view.state;
-        if (link.bundle && link.bundle !== state.selected_bundle_id && !state.order_id
-            && state.bundles.some((b) => b.bundle_id === link.bundle)) {
-          const r = await api.sendAction(view.session_id, { type: "select_bundle", bundle_id: link.bundle });
-          setMessages((m) => [...m, ...r.messages]);
-          setTrip(r.state);
-          state = r.state;
-        }
         await syncCart(view.session_id, state);
         if (state.order_id) setOrder(await api.getOrder(state.order_id));
       } catch (e) {
@@ -126,9 +125,22 @@ export function useTrip() {
     });
   }, [newTrip, run]);
 
+  useEffect(() => {
+    if (!sessionId) return;
+    const source = new EventSource(`/api/sessions/${sessionId}/stream`);
+    source.addEventListener("final", (event) => {
+      const result = JSON.parse((event as MessageEvent).data) as TurnResponse;
+      applyTurn(result);
+      if (result.version >= (tripRef.current?.version ?? 0)) {
+        syncCart(sessionId, result.state).catch(() => undefined);
+        if (result.state.order_id) api.getOrder(result.state.order_id).then(setOrder).catch(() => undefined);
+      }
+    });
+    return () => source.close();
+  }, [sessionId]);
+
   const send = (text: string) => {
     if (!sessionId) return;
-    setMessages((m) => [...m, localMessage(text)]);
     run("message", async () => {
       const r = await api.sendMessage(sessionId, text);
       applyTurn(r);
@@ -139,20 +151,22 @@ export function useTrip() {
   const act = (action: Action, kind: PendingKind) => {
     if (!sessionId) return;
     run(kind, async () => {
-      const r = await api.sendAction(sessionId, action);
+      const r = await api.sendAction(sessionId, { ...action, version: tripRef.current?.version });
       applyTurn(r);
       await syncCart(sessionId, r.state);
     });
   };
 
   /** Ответы на стопку карточек уходят по одному действию, показываем только итоговый ход. */
-  const answerAll = (actions: Action[], summary: string) => {
+  const answerAll = (actions: Action[], _summary: string) => {
     if (!sessionId || !actions.length) return;
-    setMessages((m) => [...m, localMessage(summary)]);
     run("answers", async () => {
       let last: TurnResponse | undefined;
-      for (const action of actions) last = await api.sendAction(sessionId, action);
-      if (last) applyTurn(last);
+      for (const action of actions) {
+        last = await api.sendAction(sessionId, { ...action, version: tripRef.current?.version });
+        applyTurn(last);
+      }
+
     });
   };
 
@@ -163,7 +177,9 @@ export function useTrip() {
     run("pay", async () => {
       const created = await api.checkout(sessionId, contactName);
       setOrder(created);
-      setTrip((t) => (t ? { ...t, stage: "ordered", order_id: created.order_id } : t));
+      const view = await api.getSession(sessionId);
+      setTrip(view.state);
+      setMessages(view.messages);
     });
   };
 

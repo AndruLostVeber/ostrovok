@@ -16,5 +16,6 @@ COPY api ./api
 COPY scripts/generate_proto.py ./scripts/generate_proto.py
 RUN python scripts/generate_proto.py && printf '#!/bin/sh\nexec python -m common.health_probe "$@"\n' > /usr/local/bin/grpc_health_probe && chmod +x /usr/local/bin/grpc_health_probe
 COPY services/gateway ./services/gateway
+COPY services/guards/policy.yaml ./services/guards/policy.yaml
 USER app
 CMD ["python", "-m", "app.run"]

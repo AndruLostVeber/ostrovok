@@ -4,7 +4,12 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.store import Store
 
-client = TestClient(app)
+import uuid
+class KeyClient(TestClient):
+    def post(self,*args,**kwargs):
+        kwargs.setdefault('headers',{'Idempotency-Key':str(uuid.uuid4())})
+        return super().post(*args,**kwargs)
+client = KeyClient(app)
 
 
 def new_session() -> str:
@@ -20,7 +25,7 @@ def test_health():
 def test_full_path_to_order():
     sid = new_session()
     turn = client.post(f"/api/sessions/{sid}/messages", json={"text": "к морю в ноябре"}).json()
-    assert any(b["type"] == "question_card" for b in turn["messages"][0]["blocks"])
+    assert any(b["type"] == "question_card" for b in turn["messages"][-1]["blocks"])
 
     turn = client.post(f"/api/sessions/{sid}/actions",
                        json={"type": "answer_question", "question_id": "q_origin", "option_ids": ["MOW"]}).json()
@@ -76,9 +81,9 @@ def test_checkout_empty_cart_409():
     assert resp.status_code == 409
 
 
-def test_unknown_bundle_404():
+def test_unknown_bundle_409():
     sid = new_session()
-    assert client.post(f"/api/sessions/{sid}/cart", json={"bundle_id": "b_nope"}).status_code == 404
+    assert client.post(f"/api/sessions/{sid}/cart", json={"bundle_id": "b_nope"}).status_code == 409
 
 
 def test_session_survives_restart(tmp_path):

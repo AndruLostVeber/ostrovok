@@ -2,8 +2,8 @@
 
 Единый внешний endpoint `/mcp` проходит через web → Gateway. Состояние поездки хранится на сервере.
 
-- `plan_trip(message, session_id?)`: новое сообщение; без session_id новая сессия. Возвращает session_id, reply, stage, карточки и state для просмотра.
-- `select(session_id, destination_id?, bundle_id?)`: выбрать один объект из последнего ответа.
+- `plan_trip(message, idempotency_key, session_id?)`: новое сообщение; без session_id новая сессия. Возвращает session_id, version, reply, stage, карточки и state для просмотра.
+- `select(session_id, idempotency_key, destination_id?, bundle_id?, version?)`: выбрать один объект из последнего ответа.
 
 Клиент не передаёт state. Инструменты меняют сессию и не помечены read-only. Оплата доступна только REST Gateway по явному действию.
 
@@ -14,7 +14,7 @@ MCP parsing на 8002 доступен только через профиль de
 ## Форматы инструментов каталога
 
 
-FastMCP, транспорт streamable HTTP: `http://travel-mcp:8002/mcp` внутри docker-сети. Проверка живости — `GET /health`.
+FastMCP, транспорт streamable HTTP: `http://parsing-mcp:8002/mcp` внутри docker-сети. Проверка живости — `GET /health`.
 Это контракт между агентом и поставщиком данных. Новые необязательные поля добавлять можно, переименовывать и удалять — только по согласованию.
 
 ## Общие правила

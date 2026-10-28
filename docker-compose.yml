@@ -23,6 +23,8 @@ services:
       AGENT_ADDR: agent:50051
       MEMORY_ADDR: memory:50054
       GUARDS_ADDR: guards:50055
+      GUARDS_FAIL_MODE: ${GUARDS_FAIL_MODE:-open}
+      IDEMPOTENCY_HASH_SECRET: ${IDEMPOTENCY_HASH_SECRET:-local-development}
       TURN_DEADLINE_S: ${TURN_DEADLINE_S:-25}
       TRANSPORT: ${TRANSPORT:-grpc}
       DATABASE_URL: postgresql+psycopg://gateway:${GATEWAY_DB_PASSWORD:-gateway-local}@postgres/odin?options=-csearch_path%3Dgateway,public

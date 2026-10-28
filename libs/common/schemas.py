@@ -13,3 +13,17 @@ def validator():
 
 def validate_state(state):
     validator().validate(state)
+
+
+def validate_patch(patch):
+    schema = validator().schema
+    brief = schema['$defs']['TripBrief']
+    if not isinstance(patch,dict) or set(patch)-set(brief['properties']):
+        raise ValueError('неизвестное поле брифа')
+    partial = {**brief,'required':[],'additionalProperties':False,'$defs':schema['$defs']}
+    Draft202012Validator(partial).validate(patch)
+    if 'weights' in patch and set(patch['weights'])-set(schema['$defs']['Weights']['properties']):
+        raise ValueError('неизвестный вес')
+
+    if 'sources' in patch and set(patch['sources'])-set(brief['properties']):
+        raise ValueError('неизвестный источник поля')

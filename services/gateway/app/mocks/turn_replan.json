@@ -6,6 +6,7 @@
    "text": "А если на два дня позже?"
   },
   "state": {
+   "version": 0,
    "stage": "options",
    "brief": {
     "origin_city": "MOW",
@@ -591,6 +592,7 @@
  },
  "response": {
   "state": {
+   "version": 0,
    "stage": "options",
    "brief": {
     "origin_city": "MOW",
@@ -1614,7 +1616,7 @@
     "tool": "search_transport",
     "summary": "рейсы и поезда",
     "status": "ok",
-    "duration_ms": 1,
+    "duration_ms": 3,
     "model": null,
     "tokens_in": 0,
     "tokens_out": 0,
@@ -1625,7 +1627,7 @@
       "source": "synthetic",
       "live": false,
       "stale": false,
-      "fetched_at": "2026-10-28T19:51:52.672772+00:00"
+      "fetched_at": "2026-10-28T20:21:31.474966+00:00"
      }
     ]
    },
@@ -1645,7 +1647,7 @@
       "source": "synthetic",
       "live": false,
       "stale": false,
-      "fetched_at": "2026-10-28T19:51:52.673215+00:00"
+      "fetched_at": "2026-10-28T20:21:31.475731+00:00"
      }
     ]
    },
@@ -1654,7 +1656,7 @@
     "tool": "search_hotels",
     "summary": "отели",
     "status": "ok",
-    "duration_ms": 1,
+    "duration_ms": 2,
     "model": null,
     "tokens_in": 0,
     "tokens_out": 0,
@@ -1665,7 +1667,7 @@
       "source": "osm",
       "live": false,
       "stale": false,
-      "fetched_at": "2026-10-28T19:51:52.674113+00:00"
+      "fetched_at": "2026-10-28T20:21:31.476919+00:00"
      }
     ]
    },

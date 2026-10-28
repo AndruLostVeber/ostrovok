@@ -7,7 +7,7 @@ export class ApiError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init });
+  const resp = await fetch(path, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({}));
     throw new ApiError(resp.status, typeof body.detail === "string" ? body.detail : `Ошибка сервера (${resp.status})`);
@@ -16,14 +16,14 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const post = <T>(path: string, body?: unknown) =>
-  call<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+  call<T>(path, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
   meta: () => call<Meta>("/api/meta"),
   createSession: () => post<TurnResponse>("/api/sessions"),
   getSession: (id: string) => call<SessionView>(`/api/sessions/${id}`),
   sendMessage: (id: string, text: string) => post<TurnResponse>(`/api/sessions/${id}/messages`, { text }),
-  sendAction: (id: string, action: Action) => post<TurnResponse>(`/api/sessions/${id}/actions`, action),
+  sendAction: (id: string, action: Action & { version?: number }) => post<TurnResponse>(`/api/sessions/${id}/actions`, action),
   getCart: (id: string) => call<Cart>(`/api/sessions/${id}/cart`),
   checkout: (id: string, contact_name: string) =>
     post<Order>(`/api/sessions/${id}/checkout`, { contact_name, payment_method: "mock_card" }),

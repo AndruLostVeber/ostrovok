@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: О!дин запрос — API планировщика поездок
-  version: 0.1.0
+  version: 0.3.0
   description: |
     Публичный API бэкенда, которым пользуется интерфейс. Единственный источник правды для фронта и бэка.
     Схемы из `components` переиспользует контракт агента (`agent.yaml`).
@@ -94,6 +94,7 @@ paths:
       tags: [chat]
       summary: Сообщение пользователя свободным текстом
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/SessionId"
       requestBody:
         required: true
@@ -177,6 +178,7 @@ paths:
       tags: [chat]
       summary: Действие из интерфейса (ответ на карточку, выбор, правка брифа)
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/SessionId"
       requestBody:
         required: true
@@ -224,6 +226,7 @@ paths:
       tags: [cart]
       summary: Положить пакет в корзину (заменяет предыдущий)
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/SessionId"
       requestBody:
         required: true
@@ -245,6 +248,7 @@ paths:
       tags: [cart]
       summary: Оформить заказ (оплата имитируется)
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/SessionId"
       requestBody:
         required: true
@@ -284,6 +288,7 @@ paths:
       tags: [orders]
       summary: Запрос после покупки (доп. задача — ранний заезд, смена дат, трансфер)
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/OrderId"
       requestBody:
         required: true
@@ -298,8 +303,46 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PostPurchaseRequest" }
 
+  /api/sessions/{session_id}/state:
+    get:
+      tags: [chat]
+      summary: Текущий или исторический снимок состояния
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - { name: version, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Снимок state и его version; история не меняется
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state: { $ref: "#/components/schemas/TripState" }
+                  version: { type: integer }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/sessions/{session_id}/stream:
+    get:
+      tags: [chat]
+      summary: Долговечный поток step/final; текст только после CheckOutput
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+        - { name: Last-Event-ID, in: header, schema: { type: integer, minimum: 0 } }
+        - { name: after, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: SSE, replay после курсора; step содержит статическую подпись и номер попытки, final — TurnResponse
+          content:
+            text/event-stream:
+              schema: { type: string }
+
 components:
   parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 200 }
     SessionId:
       name: session_id
       in: path
@@ -363,17 +406,19 @@ components:
         free_text: { type: string, description: "answer_question — свой вариант" }
         destination_id: { type: string, description: "select_destination" }
         bundle_id: { type: string, description: "select_bundle" }
+        version: { type: integer, minimum: 0, description: "Версия показанной карточки" }
         patch: { $ref: "#/components/schemas/TripBriefPatch" }
 
     TurnResponse:
       type: object
-      required: [session_id, messages, state, trace]
+      required: [session_id, messages, state, version, trace]
       properties:
         session_id: { type: string }
         messages:
           type: array
-          description: Новые сообщения агента за этот ход
+          description: Новые маскированные сообщения пользователя и агента за этот ход
           items: { $ref: "#/components/schemas/ChatMessage" }
+        version: { type: integer, minimum: 0 }
         state: { $ref: "#/components/schemas/TripState" }
         trace:
           type: array
@@ -381,12 +426,13 @@ components:
 
     SessionView:
       type: object
-      required: [session_id, messages, state]
+      required: [session_id, messages, state, version]
       properties:
         session_id: { type: string }
         messages:
           type: array
           items: { $ref: "#/components/schemas/ChatMessage" }
+        version: { type: integer, minimum: 0 }
         state: { $ref: "#/components/schemas/TripState" }
 
     ChatMessage:

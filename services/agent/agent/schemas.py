@@ -46,6 +46,7 @@ class TripBrief(BaseModel):
 
 
 class TripState(BaseModel):
+    version: int = Field(0, ge=0)
     stage: Literal["brief", "destinations", "options", "cart", "ordered"] = "brief"
     brief: TripBrief = TripBrief()
     destinations: list[dict[str, Any]] = []
