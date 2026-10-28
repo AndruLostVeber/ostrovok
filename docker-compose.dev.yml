@@ -1,10 +1,10 @@
-# Для разработки: открывает внутренние порты на localhost (18000–18002, чтобы не спорить с другими проектами).
-# docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
-# Не называем docker-compose.override.yml, чтобы жюри не подхватило его автоматически.
+# Порты только для локальной разработки.
 services:
-  backend:
+  gateway:
     ports: ["127.0.0.1:18000:8000"]
   agent:
-    ports: ["127.0.0.1:18001:8001"]
-  travel-mcp:
+    ports: ["127.0.0.1:15051:50051"]
+  parsing:
+    ports: ["127.0.0.1:15052:50052"]
+  parsing-mcp:
     ports: ["127.0.0.1:18002:8002"]

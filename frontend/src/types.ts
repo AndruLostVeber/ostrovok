@@ -1,3 +1,4 @@
+import type { TripState as GeneratedTripState, TripBrief as GeneratedTripBrief } from "./generated/trip-state";
 // Типы по api/openapi.yaml. Меняются вместе с контрактом.
 
 export type Stage = "brief" | "destinations" | "options" | "cart" | "ordered";
@@ -57,18 +58,9 @@ export interface ChatMessage {
 }
 
 export interface Weights { price?: number; cancellation?: number; meal?: number; location?: number; travel_time?: number; weather?: number }
-export interface TripBrief {
-  origin_city?: string | null; month?: number | null; date_from?: string | null; nights?: number | null;
-  adults: number; children_ages: number[]; pets: boolean; budget_rub?: number | null; trip_type: TripType;
-  min_sea_c?: number | null; min_air_c?: number | null; max_travel_hours?: number | null; visa_free_only?: boolean;
-  weights?: Weights; interests?: string[]; excluded_destinations?: string[];
-  destination_id?: string | null; wanted_destination?: string | null; destination_scope?: string | null; transport?: "included" | "none";
-  assumptions: string[]; missing: string[];
-}
-export interface TripState {
-  stage: Stage; brief: TripBrief; destinations: DestinationCard[]; bundles: BundleCard[];
-  selected_bundle_id?: string | null; pending_questions: string[]; order_id?: string | null;
-  auto_pick?: BundleLabel | null;
+export type TripBrief = GeneratedTripBrief;
+export interface TripState extends Omit<GeneratedTripState, "destinations" | "bundles"> {
+  destinations: DestinationCard[]; bundles: BundleCard[];
 }
 
 export interface TurnResponse { session_id: string; messages: ChatMessage[]; state: TripState; trace: TraceStep[] }

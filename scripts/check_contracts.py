@@ -13,12 +13,13 @@ from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = ROOT / "ml" / "contracts" / "examples"
+EXAMPLES = ROOT / "services" / "agent" / "contracts" / "examples"
 
 
 def main() -> int:
     docs = {name: yaml.safe_load((ROOT / "api" / name).read_text(encoding="utf-8"))
             for name in ("openapi.yaml", "agent.yaml")}
+    docs["schemas/trip_state.schema.json"] = json.loads((ROOT / "api/schemas/trip_state.schema.json").read_text())
     registry = Registry().with_resources((name, DRAFT202012.create_resource(doc)) for name, doc in docs.items())
 
     def validator(doc: str, schema: str) -> Draft202012Validator:
@@ -29,7 +30,7 @@ def main() -> int:
 
     files = sorted(EXAMPLES.glob("*.json"))
     if not files:
-        print("нет примеров — запустите ml/scripts/record_examples.py")
+        print("нет примеров — запустите services/agent/scripts/record_examples.py")
         return 1
     failed = 0
     for path in files:

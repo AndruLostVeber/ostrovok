@@ -1,0 +1,5 @@
+version: foundation-1
+normalization: nfkc
+max_input: 2000
+classifier: off
+llm: off

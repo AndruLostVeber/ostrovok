@@ -1,0 +1,23 @@
+syntax = "proto3";
+package odin.guards.v1;
+service Guards {
+  rpc CheckInput(InputRequest) returns (InputVerdict);
+  rpc CheckOutput(OutputRequest) returns (OutputVerdict);
+  rpc Status(StatusRequest) returns (StatusResponse);
+}
+enum Verdict { ALLOW = 0; SANITIZE = 1; BLOCK = 2; }
+message InputRequest { string session_id = 1; string channel = 2; string text = 3; string locale = 4; }
+message InputVerdict {
+  Verdict verdict = 1; string sanitized_text = 2; repeated string labels = 3; repeated string rules = 4;
+  double score = 5; string refusal_text = 6; bool degraded = 7; int64 latency_ms = 8; string policy_version = 9;
+}
+message OutputRequest {
+  string session_id = 1; string messages_json = 2; string facts_json = 3;
+  string fallback_text = 4; string schema_version = 5;
+}
+message OutputVerdict {
+  Verdict verdict = 1; string messages_json = 2; repeated string labels = 3; repeated string rules = 4;
+  bool degraded = 5; int64 latency_ms = 6; double score = 7; string policy_version = 8;
+}
+message StatusRequest {}
+message StatusResponse { bool ok = 1; string policy_version = 2; string classifier = 3; bool llm = 4; }

@@ -1,5 +1,5 @@
 .env
-ml/eval/results/
+services/agent/eval/results/
 node_modules/
 dist/
 __pycache__/
@@ -10,3 +10,7 @@ data/flights.db
 .DS_Store
 .idea/
 .vscode/
+
+libs/common/generated/
+.pytest_cache/
+tests/.image-built

@@ -1,8 +1,9 @@
 MONTHS ?= $(shell date +%Y-%m)
+TEST_IMAGE := odin-zapros-tests:core
+COMPOSE_PROJECT_NAME ?= odin-zapros
 
-.PHONY: up down logs dev mock test climate flights examples contracts eval
-
-up:            ## всё одной командой, как у жюри
+.PHONY: up down logs dev mock test test-image proto schemas climate flights examples contracts eval
+up:
 	docker compose up --build
 
 down:
@@ -11,27 +12,39 @@ down:
 logs:
 	docker compose logs -f --tail=100
 
-dev:           ## с открытыми портами 18000/18001/18002
-	docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+dev:
+	docker compose --profile dev -f docker-compose.yml -f docker-compose.dev.yml up --build
 
-mock:          ## интерфейс на заготовках, без агента
+mock:
 	AGENT_MODE=mock docker compose up --build
 
-test:          ## прогнать все тесты в одноразовом контейнере, локальный python не нужен
-	docker run --rm -v "$(PWD)":/repo:ro -w /repo python:3.12.15-slim-bookworm \
-		sh -c 'pip install -q -r requirements-dev.txt && python -m pytest -q -p no:cacheprovider'
+test-image: tests/.image-built
+	@docker image inspect $(TEST_IMAGE) >/dev/null 2>&1 || docker build -q -t $(TEST_IMAGE) -f tests/Dockerfile .
 
-climate:       ## пересобрать климатические нормы из Open-Meteo
+tests/.image-built: tests/Dockerfile requirements-dev.txt libs/requirements.txt services/agent/requirements.txt services/agent/requirements-dev.txt services/parsing/requirements.txt services/gateway/requirements.txt services/llm/requirements.txt
+	docker build -q -t $(TEST_IMAGE) -f tests/Dockerfile .
+	touch $@
+
+proto: test-image
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(TEST_IMAGE) python scripts/generate_proto.py
+
+schemas: proto
+	docker run --rm -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python scripts/generate_schemas.py
+
+test: proto
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(TEST_IMAGE) python -m pytest -q -p no:cacheprovider
+
+climate:
 	python data/build_climate.py
 
-flights:       ## собрать реальные цены на перелёты (нужен AVIASALES_TOKEN)
+flights:
 	python data/build_flights.py --origins MOW,LED --all-destinations --months $(MONTHS)
 
-examples:      ## записать примеры ходов агента (нужен make dev)
-	python ml/scripts/record_examples.py
+examples: proto
+	docker run --rm --network "$(COMPOSE_PROJECT_NAME)_default" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python services/agent/scripts/record_examples.py --agent agent:50051
 
-contracts:     ## проверить примеры по api/*.yaml
-	python scripts/check_contracts.py
+contracts: proto
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(TEST_IMAGE) python scripts/check_contracts.py
 
-eval:          ## метрики агента на 46 запросах (нужен make dev и ключ GigaChat в окружении)
-	python ml/eval/run_eval.py --mode both
+eval: proto
+	docker run --rm --network "$(COMPOSE_PROJECT_NAME)_default" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python services/agent/eval/run_eval.py --mode both

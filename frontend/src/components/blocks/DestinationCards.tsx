@@ -80,7 +80,7 @@ export function DestinationCards({ items, rejected, active, selectedId, nights, 
       )}
       <p className="source">
         Погода — средние за этот месяц по Open-Meteo, 2023–2025. Отели — OpenStreetMap, цены и наличие — демо;
-        цены перелётов — календарь Aviasales, где он есть; трансферы синтетические.
+        перелёты и трансферы — синтетика, кроме помеченных цен из кэша Travelpayouts.
       </p>
     </div>
   );

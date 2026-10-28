@@ -1,0 +1,554 @@
+{
+ "request": {
+  "session_id": "s_example",
+  "event": {
+   "kind": "action",
+   "action": {
+    "type": "answer_question",
+    "question_id": "q_nights",
+    "option_ids": [
+     "7"
+    ]
+   }
+  },
+  "state": {
+   "stage": "brief",
+   "brief": {
+    "origin_city": "MOW",
+    "month": 11,
+    "date_from": "2026-11-14",
+    "nights": null,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "pets": false,
+    "budget_rub": 170000,
+    "trip_type": "beach",
+    "min_sea_c": 24.0,
+    "min_air_c": 25.0,
+    "max_travel_hours": 8.0,
+    "visa_free_only": false,
+    "weights": {
+     "price": 0.3,
+     "cancellation": 0.09,
+     "meal": 0.09,
+     "location": 0.17,
+     "travel_time": 0.26,
+     "weather": 0.09
+    },
+    "interests": [],
+    "excluded_destinations": [],
+    "destination_id": null,
+    "wanted_destination": null,
+    "destination_scope": null,
+    "transport": "included",
+    "assumptions": [
+     "adults",
+     "budget_rub",
+     "date_from",
+     "max_travel_hours",
+     "weights"
+    ],
+    "missing": [
+     "nights"
+    ],
+    "sources": {},
+    "asked": [],
+    "visas": [],
+    "transport_mode": "any",
+    "kids_unknown": 0,
+    "place_guess": null
+   },
+   "destinations": [],
+   "bundles": [],
+   "selected_bundle_id": null,
+   "pending_questions": [
+    "q_nights"
+   ],
+   "order_id": null,
+   "auto_pick": null,
+   "summary": {}
+  },
+  "history": [
+   {
+    "role": "agent",
+    "text": "Привет! Опишите поездку своими словами: куда хочется, когда, с кем и сколько готовы потратить. Можно совсем размыто — «к тёплому морю в ноябре»."
+   },
+   {
+    "role": "user",
+    "text": "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет"
+   },
+   {
+    "role": "agent",
+    "text": "Почти всё понятно. Ответьте на пару коротких вопросов — и подберу варианты."
+   },
+   {
+    "role": "agent",
+    "text": "Почти всё понятно. Ответьте на пару коротких вопросов — и подберу варианты."
+   }
+  ]
+ },
+ "response": {
+  "state": {
+   "stage": "destinations",
+   "brief": {
+    "origin_city": "MOW",
+    "month": 11,
+    "date_from": "2026-11-14",
+    "nights": 7,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "pets": false,
+    "budget_rub": 170000,
+    "trip_type": "beach",
+    "min_sea_c": 24.0,
+    "min_air_c": 25.0,
+    "max_travel_hours": 8.0,
+    "visa_free_only": false,
+    "weights": {
+     "price": 0.3,
+     "cancellation": 0.09,
+     "meal": 0.09,
+     "location": 0.17,
+     "travel_time": 0.26,
+     "weather": 0.09
+    },
+    "interests": [],
+    "excluded_destinations": [],
+    "destination_id": null,
+    "wanted_destination": null,
+    "destination_scope": null,
+    "transport": "included",
+    "assumptions": [
+     "adults",
+     "budget_rub",
+     "date_from",
+     "max_travel_hours",
+     "weights"
+    ],
+    "missing": [],
+    "sources": {},
+    "asked": [],
+    "visas": [],
+    "transport_mode": "any",
+    "kids_unknown": 0,
+    "place_guess": null
+   },
+   "destinations": [
+    {
+     "destination_id": "SSH",
+     "city": "Шарм-эль-Шейх",
+     "country": "Египет",
+     "why": [
+      "Ближе всех — без пересадок",
+      "Почти без дождей в этом месяце",
+      "Много семейных отелей",
+      "Распространено «всё включено»"
+     ],
+     "warnings": [],
+     "climate": {
+      "month": 11,
+      "air_max_c": 29.6,
+      "sea_c": 27.1,
+      "rainy_days": 0.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 4.5,
+      "stops": 0
+     },
+     "price_from_rub": 145206,
+     "visa": {
+      "regime": "on_arrival",
+      "max_days": 30,
+      "note": "Виза по прилёту"
+     },
+     "tags": [
+      "beach",
+      "family",
+      "all_inclusive",
+      "diving"
+     ]
+    },
+    {
+     "destination_id": "HRG",
+     "city": "Хургада",
+     "country": "Египет",
+     "why": [
+      "Дешевле остальных вариантов",
+      "Почти без дождей в этом месяце",
+      "Много семейных отелей",
+      "Распространено «всё включено»"
+     ],
+     "warnings": [],
+     "climate": {
+      "month": 11,
+      "air_max_c": 27.2,
+      "sea_c": 25.7,
+      "rainy_days": 0.0,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 4.6,
+      "stops": 0
+     },
+     "price_from_rub": 144942,
+     "visa": {
+      "regime": "on_arrival",
+      "max_days": 30,
+      "note": "Виза по прилёту"
+     },
+     "tags": [
+      "beach",
+      "family",
+      "all_inclusive",
+      "diving"
+     ]
+    },
+    {
+     "destination_id": "DXB",
+     "city": "Дубай",
+     "country": "ОАЭ",
+     "why": [
+      "Самое тёплое море из подходящих",
+      "Почти без дождей в этом месяце",
+      "Много семейных отелей",
+      "Виза не нужна"
+     ],
+     "warnings": [
+      "Ориентир дороже бюджета"
+     ],
+     "climate": {
+      "month": 11,
+      "air_max_c": 31.1,
+      "sea_c": 28.6,
+      "rainy_days": 0.7,
+      "source": "open-meteo archive+marine 2023-2025"
+     },
+     "travel": {
+      "mode": "flight",
+      "hours": 5.2,
+      "stops": 0
+     },
+     "price_from_rub": 203791,
+     "visa": {
+      "regime": "free",
+      "max_days": 90,
+      "note": "Без визы до 90 дней"
+     },
+     "tags": [
+      "beach",
+      "city",
+      "shopping",
+      "family"
+     ]
+    }
+   ],
+   "bundles": [],
+   "selected_bundle_id": null,
+   "pending_questions": [],
+   "order_id": null,
+   "auto_pick": null,
+   "summary": {}
+  },
+  "messages": [
+   {
+    "text": "Вот куда стоит поехать в ноябре. Выберите направление — соберу варианты с дорогой и отелем.",
+    "blocks": [
+     {
+      "type": "brief_summary",
+      "chips": [
+       {
+        "slot": "trip_type",
+        "label": "Пляж: вода от 24°, воздух от 25°",
+        "assumed": false
+       },
+       {
+        "slot": "month",
+        "label": "Ноябрь",
+        "assumed": false
+       },
+       {
+        "slot": "date_from",
+        "label": "Вылет 14.11",
+        "assumed": true
+       },
+       {
+        "slot": "origin_city",
+        "label": "Из: Москва",
+        "assumed": false
+       },
+       {
+        "slot": "nights",
+        "label": "7 ночей",
+        "assumed": false
+       },
+       {
+        "slot": "travellers",
+        "label": "2 взр. + дети: 5 лет",
+        "assumed": true
+       },
+       {
+        "slot": "budget_rub",
+        "label": "До 170 000 ₽",
+        "assumed": true
+       },
+       {
+        "slot": "max_travel_hours",
+        "label": "Дорога до 8 ч",
+        "assumed": true
+       }
+      ]
+     },
+     {
+      "type": "destination_cards",
+      "items": [
+       {
+        "destination_id": "SSH",
+        "city": "Шарм-эль-Шейх",
+        "country": "Египет",
+        "why": [
+         "Ближе всех — без пересадок",
+         "Почти без дождей в этом месяце",
+         "Много семейных отелей",
+         "Распространено «всё включено»"
+        ],
+        "warnings": [],
+        "climate": {
+         "month": 11,
+         "air_max_c": 29.6,
+         "sea_c": 27.1,
+         "rainy_days": 0.0,
+         "source": "open-meteo archive+marine 2023-2025"
+        },
+        "travel": {
+         "mode": "flight",
+         "hours": 4.5,
+         "stops": 0
+        },
+        "price_from_rub": 145206,
+        "visa": {
+         "regime": "on_arrival",
+         "max_days": 30,
+         "note": "Виза по прилёту"
+        },
+        "tags": [
+         "beach",
+         "family",
+         "all_inclusive",
+         "diving"
+        ]
+       },
+       {
+        "destination_id": "HRG",
+        "city": "Хургада",
+        "country": "Египет",
+        "why": [
+         "Дешевле остальных вариантов",
+         "Почти без дождей в этом месяце",
+         "Много семейных отелей",
+         "Распространено «всё включено»"
+        ],
+        "warnings": [],
+        "climate": {
+         "month": 11,
+         "air_max_c": 27.2,
+         "sea_c": 25.7,
+         "rainy_days": 0.0,
+         "source": "open-meteo archive+marine 2023-2025"
+        },
+        "travel": {
+         "mode": "flight",
+         "hours": 4.6,
+         "stops": 0
+        },
+        "price_from_rub": 144942,
+        "visa": {
+         "regime": "on_arrival",
+         "max_days": 30,
+         "note": "Виза по прилёту"
+        },
+        "tags": [
+         "beach",
+         "family",
+         "all_inclusive",
+         "diving"
+        ]
+       },
+       {
+        "destination_id": "DXB",
+        "city": "Дубай",
+        "country": "ОАЭ",
+        "why": [
+         "Самое тёплое море из подходящих",
+         "Почти без дождей в этом месяце",
+         "Много семейных отелей",
+         "Виза не нужна"
+        ],
+        "warnings": [
+         "Ориентир дороже бюджета"
+        ],
+        "climate": {
+         "month": 11,
+         "air_max_c": 31.1,
+         "sea_c": 28.6,
+         "rainy_days": 0.7,
+         "source": "open-meteo archive+marine 2023-2025"
+        },
+        "travel": {
+         "mode": "flight",
+         "hours": 5.2,
+         "stops": 0
+        },
+        "price_from_rub": 203791,
+        "visa": {
+         "regime": "free",
+         "max_days": 90,
+         "note": "Без визы до 90 дней"
+        },
+        "tags": [
+         "beach",
+         "city",
+         "shopping",
+         "family"
+        ]
+       }
+      ],
+      "rejected": [
+       {
+        "destination_id": "AYT",
+        "city": "Анталья",
+        "reason": "вода 23.6 °C — ниже 24.0 °C; воздух 21.7 °C — ниже 25.0 °C"
+       },
+       {
+        "destination_id": "HKT",
+        "city": "Пхукет",
+        "reason": "дорога 10.0 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "CXR",
+        "city": "Нячанг",
+        "reason": "дорога 10.3 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "MLE",
+        "city": "Мале",
+        "reason": "дорога 8.8 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "CMB",
+        "city": "Бентота",
+        "reason": "дорога 8.9 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "ZNZ",
+        "city": "Занзибар",
+        "reason": "дорога 9.2 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "TFS",
+        "city": "Тенерифе",
+        "reason": "вода 23.4 °C — ниже 24.0 °C; дорога 10.7 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "LCA",
+        "city": "Ларнака",
+        "reason": "вода 23.4 °C — ниже 24.0 °C; воздух 23.6 °C — ниже 25.0 °C"
+       },
+       {
+        "destination_id": "AER",
+        "city": "Сочи",
+        "reason": "вода 17.0 °C — ниже 24.0 °C; воздух 16.6 °C — ниже 25.0 °C"
+       },
+       {
+        "destination_id": "PQC",
+        "city": "Фукуок",
+        "reason": "дорога 10.1 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "DPS",
+        "city": "Бали",
+        "reason": "дорога 13.2 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "MRU",
+        "city": "Маврикий",
+        "reason": "дорога 11.4 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "PUJ",
+        "city": "Пунта-Кана",
+        "reason": "дорога 12.2 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "SYX",
+        "city": "Санья",
+        "reason": "дорога 9.6 ч — дольше 8.0 ч"
+       },
+       {
+        "destination_id": "MCT",
+        "city": "Маскат",
+        "reason": "дорога 9.0 ч — дольше 8.0 ч"
+       }
+      ]
+     }
+    ],
+    "fallback_text": null
+   }
+  ],
+  "trace": [
+   {
+    "node": "parse",
+    "tool": null,
+    "summary": "действие answer_question",
+    "status": "ok",
+    "duration_ms": 0,
+    "model": null,
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "cached": false,
+    "attempts": 1,
+    "sources_used": []
+   },
+   {
+    "node": "destinations",
+    "tool": "search_destinations",
+    "summary": "направления на ноябре",
+    "status": "ok",
+    "duration_ms": 18,
+    "model": null,
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "cached": false,
+    "attempts": 1,
+    "sources_used": [
+     {
+      "source": "synthetic",
+      "live": false,
+      "stale": false,
+      "fetched_at": "2026-10-28T19:51:52.618229+00:00"
+     }
+    ]
+   },
+   {
+    "node": "destinations",
+    "tool": null,
+    "summary": "подходит 4, исключено 0, пожелания: нет",
+    "status": "ok",
+    "duration_ms": 18,
+    "model": null,
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "cached": false,
+    "attempts": 1,
+    "sources_used": []
+   }
+  ],
+  "llm_mode": "none"
+ }
+}
