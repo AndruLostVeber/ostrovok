@@ -12,7 +12,8 @@ def _legs(value):
 
 def _night(segment):
     start, end = datetime.fromisoformat(segment["depart_at"]), datetime.fromisoformat(segment["arrive_at"])
-    return end.date() > start.date() and (start.hour >= 18 or 5 <= end.hour <= 10)
+    # Раннее прибытие само по себе не делает суточный дневной поезд ночным.
+    return start.hour < 6 or start.hour >= 18 and end.date() > start.date()
 
 
 def _eligible(train, brief):

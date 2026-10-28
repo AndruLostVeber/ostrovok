@@ -148,7 +148,7 @@ def segment(mode, price, duration, hour=9):
 @pytest.mark.parametrize("train_price,minutes,nights,hour,expected", [
     (7000, 600, 7, 9, ["train"]), (20000, 600, 7, 9, ["flight"]),
     (9000, 600, 7, 9, ["flight", "train"]), (7000, 900, 7, 19, ["train"]),
-    (7000, 900, 4, 19, ["flight"]), (7000, 1500, 7, 19, ["flight"]),
+    (7000, 900, 4, 19, ["flight"]), (7000, 1500, 7, 19, ["flight"]), (7000, 1440, 7, 8, ["flight"]),
     (7000, 900, 7, 9, ["flight"]), (8500, 600, 7, 9, ["train"]),
 ])
 def test_pick_transport_total_price_and_hours(train_price, minutes, nights, hour, expected):
