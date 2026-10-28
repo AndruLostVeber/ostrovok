@@ -195,9 +195,9 @@ def test_no_token_no_requests(store, monkeypatch):
     assert flights.segments(store[0], MOW, AER, DAY, pax=1.0, fallback_min=138) == []
 
 
-def test_failed_request_is_retried(tp_live, monkeypatch):
+def test_failed_request_opens_breaker_until_cooldown(tp_live, monkeypatch):
     data_dir, calls = tp_live
     monkeypatch.setattr(flights, "fetch_day", lambda *a: calls.append(a) or None)
     flights.segments(data_dir, MOW, AER, DAY, pax=1.0, fallback_min=138)
     flights.segments(data_dir, MOW, AER, DAY, pax=1.0, fallback_min=138)
-    assert len(calls) == 2
+    assert len(calls) == 1, "повторный поиск во время cooldown не должен обращаться к источнику"

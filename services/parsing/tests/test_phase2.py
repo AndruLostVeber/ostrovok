@@ -20,7 +20,7 @@ DAY='2027-07-10'
 def hotel(name='Городской отель'):
     return {'hotel_id':'city_hotel','name':name,'rates':[{'rate_id':'rate_city','total_rub':5400}],
         'adults_only':False,'pets_allowed':True,'source':'synthetic',
-        'booking_url':'https://www.booking.com/hotel/city.html'}
+        'booking_url':'https://ostrovok.ru/hotel/russia/sochi/'}
 
 
 class Response(BytesIO):
@@ -253,3 +253,77 @@ def test_held_visa_reaches_real_rpc_and_changes_filter(monkeypatch,wire):
     assert {row['visa']['regime'] for row in held['items']}=={'held'}
     assert all('действующая' in row['visa']['note'] for row in held['items'])
     assert all(catalog.get_visa_rule(v['country_code'])['regime']=='visa' for v in subset.values())
+
+
+@pytest.mark.parametrize('excluded_by',['breaker','planner'])
+def test_destinations_rpc_does_not_prefetch_excluded_source(monkeypatch,excluded_by):
+    """SearchDestinations прежде запускал 54 refresh в обход рейтинга/предохранителя."""
+    monkeypatch.setenv('FLIGHTS_SOURCE','auto')
+    monkeypatch.setenv('TRAVELPAYOUTS_LIVE','on')
+    monkeypatch.setenv('AVIASALES_TOKEN','fixture')
+    monkeypatch.setenv('HOTELS_SOURCE','synthetic')
+    calls=[]
+    monkeypatch.setattr(flights,'refresh',lambda *a:calls.append(a))
+    monkeypatch.setattr(catalog,'min_trip_price',lambda *a,**kw:10000)
+    db=store.connect()
+    if excluded_by=='breaker':
+        with db.transaction() as connection:
+            for index in range(4):
+                store.record_fetch(connection,'travelpayouts','flight',f'prefetch-error-{index}',{},'error')
+        assert store.scores(db)[('travelpayouts','flight')]['circuit_open']
+        assert [s.id for s in sources.plan_sources('flight',catalog.destinations()['AER'],catalog.origins()['MOW'])]==['synthetic']
+    else:
+        monkeypatch.setattr(sources,'plan_sources',lambda *a,**kw:[sources.Source('synthetic','flight',fallback_of='*')])
+    with running_service(rpc.add_ParsingServicer_to_server,Service()) as target:
+        async def search():
+            async with channel(target) as connection:
+                return await rpc.ParsingStub(connection).SearchDestinations(pb.Query(schema_version=SCHEMA_VERSION,
+                    params_json=json.dumps({'month':7,'origin_id':'MOW','date_out':DAY})),timeout=5)
+        result=asyncio.run(search())
+    assert json.loads(result.data_json)['items']
+    assert calls==[]
+
+
+def test_refresh_rechecks_live_breaker_then_resumes_after_cooldown(monkeypatch,tmp_path):
+    from datetime import date
+    monkeypatch.setenv('FLIGHTS_SOURCE','auto')
+    monkeypatch.setenv('TRAVELPAYOUTS_LIVE','on')
+    monkeypatch.setenv('AVIASALES_TOKEN','fixture')
+    calls=[]
+    monkeypatch.setattr(flights,'fetch_day',lambda *a:calls.append(a) or [])
+    db=store.connect()
+    now=datetime.now(timezone.utc)
+    with store.source_scope():
+        # Рейтинг хода вычислен до того, как другой worker записал отказы.
+        assert not store.scores(db).get(('travelpayouts','flight'),{}).get('circuit_open',False)
+        with db.transaction() as connection:
+            for index in range(4):
+                store.record_fetch(connection,'travelpayouts','flight',f'worker-error-{index}',{},'error',fetched_at=now)
+        assert store.circuit_open('travelpayouts','flight',db)
+        flights.prefetch(tmp_path,[('MOW','AER',date.fromisoformat(DAY))])
+        flights.refresh(tmp_path,'MOW','AER',date.fromisoformat(DAY))
+        assert calls==[]
+        probe_time=[now+timedelta(minutes=59)]
+        monkeypatch.setattr(store,'stamp',lambda value=None:datetime.fromisoformat(value) if isinstance(value,str) else value or probe_time[0])
+        assert store.circuit_open('travelpayouts','flight',db)
+        flights.refresh(tmp_path,'MOW','AER',date.fromisoformat(DAY))
+        assert calls==[]
+        probe_time[0]=now+timedelta(hours=1,seconds=1)
+        assert not store.circuit_open('travelpayouts','flight',db)
+        flights.refresh(tmp_path,'MOW','AER',date.fromisoformat(DAY))
+        assert calls==[('MOW','AER',date.fromisoformat(DAY))]
+
+
+def test_transport_failure_never_counts_as_successful_empty_snapshot(monkeypatch):
+    monkeypatch.setenv('FLIGHTS_SOURCE','auto')
+    monkeypatch.setenv('TRAVELPAYOUTS_LIVE','on')
+    monkeypatch.setenv('AVIASALES_TOKEN','fixture')
+    calls=[]
+    monkeypatch.setattr(flights,'fetch_day',lambda *a:calls.append(a) or None)
+    result=catalog.search_transport('MOW','KZN',DAY,7,2)
+    assert result['outbound'] and result['return']
+    with store.connect().transaction() as connection:
+        statuses=list(connection.execute(select(models.source_fetch.c.status).where(
+            models.source_fetch.c.source=='travelpayouts')).scalars())
+    assert statuses and set(statuses)=={'error'}
+    assert len(calls)==1, 'после отказа первого плеча breaker исключает второе'

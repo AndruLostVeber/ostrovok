@@ -425,6 +425,35 @@ def _request_lock(key):
     return _request_locks[int(hashlib.sha256(key.encode()).hexdigest()[:8],16)%len(_request_locks)]
 
 
+def _circuit_state(recent,now):
+    success=sum(row['status']!='error' for row in recent)/len(recent) if recent else 1.
+    until=max((stamp(row['fetched_at']) for row in recent),default=now)+timedelta(hours=1)
+    opened=success<.3 and until>now
+    return {'circuit_open':opened,'circuit_until':until.isoformat() if opened else None}
+
+
+def last_status(store,source,kind,key):
+    with store.transaction() as connection:
+        return connection.execute(select(m.source_fetch.c.status).where(
+            m.source_fetch.c.source==source,m.source_fetch.c.kind==kind,m.source_fetch.c.request_key==key)
+            .order_by(m.source_fetch.c.fetched_at.desc()).limit(1)).scalar_one_or_none()
+
+
+def circuit_open(source,kind,store=None):
+    """Живой суточный breaker, без кэша рейтинга одного пользовательского хода.
+
+    Prefetch workers могут завершить запросы после вычисления plan_sources;
+    поэтому непосредственно перед HTTP нужна актуальная проверка source_fetch.
+    """
+    store=store or connect(shared=True)
+    now=stamp()
+    with store.transaction() as connection:
+        rows=list(connection.execute(select(m.source_fetch.c.status,m.source_fetch.c.fetched_at).where(
+            m.source_fetch.c.source==source,m.source_fetch.c.kind==kind,
+            m.source_fetch.c.fetched_at>=now-timedelta(days=1))).mappings())
+    return _circuit_state(rows,now)['circuit_open']
+
+
 def scores(store=None):
     """Скользящие семь суток. Accuracy=.5: перепроверка цены поставщиком ещё не подключена."""
     cached = _score_cache.get()
@@ -454,10 +483,7 @@ def scores(store=None):
             connection.execute(stmt.on_conflict_do_update(index_elements=['source','kind'],
                 set_={k:getattr(stmt.excluded,k) for k in values if k not in ('source','kind')}))
             recent = [r for r in rows if stamp(r['fetched_at'])>=now-timedelta(days=1)]
-            day_success = sum(r['status']!='error' for r in recent)/len(recent) if recent else 1.
-            until = max((stamp(r['fetched_at']) for r in recent),default=now)+timedelta(hours=1)
-            values['circuit_open'] = day_success<.3 and until>now
-            values['circuit_until'] = until.isoformat() if values['circuit_open'] else None
+            values.update(_circuit_state(recent,now))
             values['price_accuracy_measured'] = False
             values['calculated_at'] = now.isoformat()
             out[identity] = values
