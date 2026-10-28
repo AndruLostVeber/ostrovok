@@ -123,7 +123,9 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
         air = aviasales_live.airport
         routes = [r for d in destinations().values() for r in (
             (air(origin), air(d), day), (air(d), air(origin), day + timedelta(days=nights)))]
-        air_job = threading.Thread(target=aviasales_live.prefetch, args=(DATA_DIR, routes))
+        # с токеном Travelpayouts — ещё и конкретные рейсы с ссылками на билеты, тоже параллельно
+        air_job = threading.Thread(target=lambda: (aviasales_live.prefetch(DATA_DIR, routes),
+                                                   flights.prefetch(DATA_DIR, routes)))
         air_job.start()
     if air_job:
         air_job.join()

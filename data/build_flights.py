@@ -34,7 +34,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,33 +83,9 @@ def _get(params: dict, token: str) -> dict:
 
 
 def _rows(payload: dict, origin: str, destination: str) -> list[dict]:
-    """Ответ API → строки для БД. Поля, которых нет, не выдумываем: пишем None."""
     if not payload.get("success", True):
         raise ApiError(f"API вернул ошибку: {payload.get('error')}")
-    fetched_at = datetime.now().astimezone().isoformat(timespec="seconds")
-    rows = []
-    for item in payload.get("data") or []:
-        departure_at = item.get("departure_at")
-        price = item.get("price") or item.get("value")
-        if not departure_at or not price:
-            continue
-        rows.append({
-            "origin": item.get("origin") or origin,
-            "destination": item.get("destination") or destination,
-            "depart_date": departure_at[:10],
-            "departure_at": departure_at,
-            "airline": item.get("airline") or "",
-            "flight_number": str(item.get("flight_number") or ""),
-            "transfers": int(item.get("transfers") or item.get("number_of_changes") or 0),
-            "duration_min": item.get("duration_to") or item.get("duration") or None,
-            "price_rub": int(round(float(price))),
-            # относительный путь вида /search/MOW1007AER1?… — абсолютный собирает flights.py
-            "link": item.get("link"),
-            "found_at": item.get("found_at"),
-            "fetched_at": fetched_at,
-            "source": "aviasales",
-        })
-    return rows
+    return flight_store.rows_from_api(payload, origin, destination)
 
 
 def fetch_route(token: str, origin: str, destination: str, month: str, limit: int) -> list[dict]:
