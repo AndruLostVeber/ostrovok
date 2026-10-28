@@ -7,7 +7,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from sqlalchemy import select, insert, delete, func, text
+from sqlalchemy import select, insert, delete, func, text, Integer
 from sqlalchemy.dialects.postgresql import insert as upsert_pg
 from common.db import engine
 from travel_mcp import models as m
@@ -89,16 +89,20 @@ def upsert(store, rows):
         for row in rows:
             identity = [row.get(key,'') for key in ['origin','destination','depart_date','departure_at','airline','flight_number']]
             offer_id = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-            previous = connection.execute(select(m.offer.c.payload).where(m.offer.c.id==offer_id)).scalar_one_or_none() or {}
-            payload = {**row, 'link':row.get('link') or previous.get('link'),
-                       'duration_min':row.get('duration_min') or previous.get('duration_min')}
+            payload = {**row,'link':row.get('link'),'duration_min':row.get('duration_min')}
             statement = upsert_pg(m.offer).values(id=offer_id, fetch_id=fetch_id, source=row.get('source','aviasales'),
                 kind='flight', request_key=request_key(row['origin'],row['destination'],row['depart_date']),
                 destination_id=row['destination'], start_at=stamp(row['departure_at']), price_rub=row['price_rub'],
                 currency='RUB', payload=payload, booking_url=payload.get('link'),
                 valid_until=stamp(row['fetched_at'])+timedelta(hours=6))
-            connection.execute(statement.on_conflict_do_update(index_elements=['id'],set_={
-                key:getattr(statement.excluded,key) for key in ['fetch_id','price_rub','payload','booking_url','valid_until']},
+            updates = {key:getattr(statement.excluded,key) for key in ['fetch_id','price_rub','valid_until']}
+            # COALESCE выполняется в момент конфликта, после ожидания конкурентного writer.
+            link = func.coalesce(func.nullif(statement.excluded.payload['link'].astext,''),m.offer.c.payload['link'].astext)
+            duration = func.coalesce(statement.excluded.payload['duration_min'].astext.cast(Integer),
+                m.offer.c.payload['duration_min'].astext.cast(Integer))
+            updates.update(payload=statement.excluded.payload.op('||')(func.jsonb_build_object('link',link,'duration_min',duration)),
+                booking_url=link)
+            connection.execute(statement.on_conflict_do_update(index_elements=['id'],set_=updates,
                 where=m.offer.c.valid_until<=statement.excluded.valid_until))
     return len(rows)
 

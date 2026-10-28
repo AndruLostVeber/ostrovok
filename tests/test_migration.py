@@ -28,8 +28,9 @@ def test_legacy_app_import_preserves_state_cart_messages_and_order(tmp_path,data
     assert restored['messages'][0]['text']=='В Сочи — вдвоём'
     assert restored['messages'][0]['trace']==[{'node':'parse'}]
     assert len(restored['messages'])==1 and store.get_order('old_order')==order
+    previous = database_connections['gateway'].execute(text('select max(seq) from gateway.messages')).scalar_one()
     store.add_message(restored,'user','ещё сообщение')
-    assert database_connections['gateway'].execute(text('select max(seq) from gateway.messages')).scalar_one()>12
+    assert database_connections['gateway'].execute(text('select max(seq) from gateway.messages')).scalar_one()>previous
 
 
 def test_legacy_flights_without_link_preserve_age_and_identity(tmp_path):
@@ -49,3 +50,30 @@ def test_legacy_flights_without_link_preserve_age_and_identity(tmp_path):
     assert offers.stats(store)['rows']==2
     fresh=offers.segments(store,'MOW','AER',date(2027,7,10))
     assert len(fresh)==1 and fresh[0]['flight_number']=='1' and fresh[0]['link'] is None
+
+
+def test_repeat_import_preserves_live_cart_and_accepts_colliding_legacy_sequence(tmp_path,database_connections):
+    from app import models as m
+    from sqlalchemy import select
+    store = Store()
+    existing = store.new_session()
+    live = store.add_message(existing,'user','Новая поездка')
+    sequence = database_connections['gateway'].execute(select(m.messages.c.seq).where(m.messages.c.id==live['id'])).scalar_one()
+    path = tmp_path/'overlap.db'
+    created = datetime.now(timezone.utc).isoformat()
+    state = empty_state()
+    cart = {'session_id':'legacy_overlap','bundle':{'bundle_id':'b','total_rub':1000,'checks':[]},'total_rub':1000,'checks':[],'ready':True}
+    with migration.sqlite3.connect(path) as old:
+        old.executescript('''CREATE TABLE sessions(id text,state text,cart text,created_at text,updated_at text);
+        CREATE TABLE messages(seq integer,id text,session_id text,role text,text text,blocks text,trace text,created_at text);''')
+        old.execute('INSERT INTO sessions VALUES(?,?,?,?,?)',('legacy_overlap',json.dumps(state),json.dumps(cart),created,created))
+        old.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)',(sequence,'old_overlap','legacy_overlap','user','Старая поездка','[]',None,created))
+    migration.migrate_app(path,database_connections['gateway'])
+    restored = store.get_session('legacy_overlap')
+    assert restored['messages'][0]['id']=='old_overlap'
+    restored['cart']['total_rub']=9999
+    store.save_session(restored)
+    migration.migrate_app(path,database_connections['gateway'])
+    assert store.get_session('legacy_overlap')['cart']['total_rub']==9999
+    assert len(store.get_session('legacy_overlap')['messages'])==1
+    assert store.get_session(existing['id'])['messages'][0]['id']==live['id']

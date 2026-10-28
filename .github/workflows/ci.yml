@@ -43,6 +43,8 @@ jobs:
           make schemas
           git diff --exit-code -- api/schemas/trip_state.schema.json frontend/src/generated/trip-state.ts
           make contracts
+      - name: Upgrade existing PostgreSQL volume
+        run: bash scripts/test_pg_upgrade.sh
       - name: Build and start all services without LLM keys
         run: docker compose up -d --build --wait --wait-timeout 120
       - name: REST and MCP to cart
