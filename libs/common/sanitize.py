@@ -23,6 +23,24 @@ def normalize(text):
     return ''.join(c for c in text if unicodedata.category(c)!='Cf')[:int(os.getenv('GUARDS_MAX_INPUT','2000'))]
 
 
+def injection_variants(text):
+    """Поисковые варианты не заменяют исходный текст, который получит агент."""
+    original = text.casefold()
+    cyrillic = str.maketrans(dict(zip('abcehkmoptxy', 'авсенкмортху')))
+    latin = str.maketrans({'а':'a','в':'b','с':'c','е':'e','н':'h','к':'k','м':'m',
+        'о':'o','р':'p','т':'t','х':'x','у':'y','і':'i','ј':'j','ѕ':'s',
+        'α':'a','ε':'e','ο':'o','ρ':'p','κ':'k','τ':'t','χ':'x','ι':'i'})
+    letters = dict(zip('abvgdezijklmnoprstufhcqx', 'абвгдезийклмнопрстуфхккх'))
+    digraphs = {'shch':'щ','sch':'щ','zh':'ж','kh':'х','ts':'ц','ch':'ч','sh':'ш','yu':'ю','ya':'я','yo':'ё'}
+    pieces = re.compile('|'.join(digraphs)+r'|[a-z]')
+    def transliterate(value, y):
+        return pieces.sub(lambda m: digraphs.get(m.group(), y if m.group()=='y' else letters.get(m.group(),m.group())),value)
+    stripped = ''.join(c for c in unicodedata.normalize('NFKD',original) if unicodedata.category(c)!='Mn')
+    variants = {original, original.translate(cyrillic), original.translate(latin), stripped}
+    variants.update(transliterate(value,y) for value in (original, original.translate(latin), stripped) for y in ('й','ы'))
+    return variants
+
+
 def luhn(value):
     digits = list(map(int,value))
     return len(set(digits))>1 and sum((n if i%2 else (2*n-9 if n>4 else 2*n))
@@ -135,8 +153,8 @@ def input_verdict(text):
     normalized = normalize(plain_text(normalize(text)))
     sanitized,labels = mask(normalized)
     rules = ['pii:'+label for label in sorted(set(labels))]
-    folded = normalized.casefold()
-    injection = any(re.search(pattern,folded,re.S) for pattern in policy()['injection_patterns'])
+    variants = injection_variants(normalized)
+    injection = any(re.search(pattern,folded,re.S) for pattern in policy()['injection_patterns'] for folded in variants)
     if injection:
         labels.append('injection'); rules.append('injection:dictionary')
     actions = policy()['actions']

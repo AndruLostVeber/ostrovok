@@ -5,7 +5,7 @@ export type Stage = "brief" | "destinations" | "options" | "cart" | "ordered";
 export type CheckStatus = "ok" | "warn" | "fail";
 export type TripType = "beach" | "city" | "mountains" | "any";
 
-export interface Chip { slot: string; label: string; assumed: boolean }
+export interface Chip { slot: string; label: string; assumed: boolean; source?: "user" | "inferred" | "default" | "profile" }
 export interface Option { id: string; label: string; hint?: string }
 
 export interface Climate { month: number; air_max_c: number; sea_c: number | null; rainy_days: number; source: string }

@@ -484,6 +484,7 @@ components:
               slot: { type: string }
               label: { type: string }
               assumed: { type: boolean }
+              source: { type: string, enum: [user, inferred, default, profile] }
 
     QuestionCardBlock:
       type: object

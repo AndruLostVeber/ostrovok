@@ -1,5 +1,5 @@
 import secrets
-from common.sanitize import clean_tree, output_verdict
+from common.sanitize import clean_tree, injection_variants, output_verdict
 
 
 def test_grounded_price_and_fallback_use_the_same_common_boundary():
@@ -29,3 +29,11 @@ def test_structural_osm_ids_are_preserved_and_regular_words_are_not_hosts():
     assert clean_tree({'osm_url': resource}) == {'osm_url': resource}
     text = 'Web booking и LLM — обычные слова, рейс SU 1234.'
     assert output_verdict([{'text': text, 'blocks': []}], {})['messages'][0]['text'] == text
+
+
+def test_search_variants_preserve_input_and_cover_transliteration():
+    text = 'Khurgada, Sochi и Сoчи'
+    variants = injection_variants(text)
+    assert text.casefold() in variants
+    assert any('хургада' in item and 'сочи' in item for item in variants)
+    assert any(item.endswith('сочи') for item in variants)
