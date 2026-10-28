@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   readiness:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'core/submission-readiness'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

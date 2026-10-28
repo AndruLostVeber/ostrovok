@@ -50,7 +50,9 @@ docker compose exec -T agent python - < scripts/check_legacy_mcp.py
 
 ## CI и окончательная сдача
 
-Workflow Submission readiness проверяет **точный head SHA PR** на чистом Linux/AMD64 runner:
+Workflow Submission readiness выполняется только для PR ветки кандидата (чтобы
+после слияния не применять legacy-проверки к отдельным PR фундамента) или вручную.
+Он проверяет **точный head SHA PR** на чистом Linux/AMD64 runner:
 исходный make test, буквальный cp .env.example .env, нативную сборку/старт с замером,
 REST до имитации заказа и старый MCP. После разрешённого слияния можно запустить
 workflow_dispatch на окончательном main SHA и сохранить его протокол.
