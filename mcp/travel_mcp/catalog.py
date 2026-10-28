@@ -8,6 +8,7 @@
 import json
 import math
 import os
+import threading
 import random
 import zlib
 from datetime import date, datetime, time, timedelta
@@ -15,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import aviasales_live, flights, providers
+from travel_mcp import aviasales_live, flights, ostrovok_live, providers
 
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parents[2] / "data"))
 BEACH_DEFAULTS = {"min_sea_c": 24.0, "min_air_c": 25.0}
@@ -115,13 +116,31 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
         min_air_c = BEACH_DEFAULTS["min_air_c"] if min_air_c is None else min_air_c
     pax = adults + 0.75 * children
 
-    items, rejected = [], []
     day = date.fromisoformat(date_out) if date_out else _default_day(month)
+    air_job = None
     if origin and flights.source() != "synthetic":
         # цены Aviasales на месяц туда и обратно — разом и параллельно, а не по запросу на направление
         air = aviasales_live.airport
-        aviasales_live.prefetch(DATA_DIR, [r for d in destinations().values() for r in (
-            (air(origin), air(d), day), (air(d), air(origin), day + timedelta(days=nights)))])
+        routes = [r for d in destinations().values() for r in (
+            (air(origin), air(d), day), (air(d), air(origin), day + timedelta(days=nights)))]
+        air_job = threading.Thread(target=aviasales_live.prefetch, args=(DATA_DIR, routes))
+        air_job.start()
+    if air_job:
+        air_job.join()
+    # отели Островка: на карточках — только то, что уже в кэше; показанные города дозапрашиваем в фоне
+    with ostrovok_live.without_waiting():
+        found = _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,
+                                   visa_free_only, nights, adults, children, limit, day, pets, pax)
+    if os.getenv("HOTELS_SOURCE", "osm") != "synthetic":
+        dests = destinations()
+        ostrovok_live.prefetch(DATA_DIR, [(dests[i["destination_id"]], day.isoformat(), nights, adults, [7] * children)
+                                          for i in found["items"][:5]], budget_s=0)
+    return found
+
+
+def _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,
+                       visa_free_only, nights, adults, children, limit, day, pets, pax) -> dict:
+    items, rejected = [], []
     for dest in destinations().values():
         if origin and (dest["id"] == origin_id or _km(origin, dest) < NEAR_KM):  # из Сочи на Поляну не летают
             continue
@@ -235,12 +254,13 @@ def search_transport(origin_id: str, destination_id: str, date_out: str, nights:
 
 def search_hotels(destination_id: str, check_in: str, nights: int, adults: int,
                   children_ages: list[int] | None = None, pets: bool = False) -> list[dict]:
-    """Отели первого поставщика, который покрывает направление (providers.chain), без неподходящих по составу."""
+    """Отели первого поставщика, который покрывает направление и ответил (providers.chain),
+    без неподходящих по составу."""
     dest = destinations()[destination_id]
     children_ages = children_ages or []
     context = {"climate": get_climate(destination_id, date.fromisoformat(check_in).month)}
-    provider = next(p for p in providers.chain(DATA_DIR, districts()) if p.covers(dest))
-    hotels = provider.search(dest, check_in, nights, adults, children_ages, context)
+    hotels = next(found for p in providers.chain(DATA_DIR, districts()) if p.covers(dest)
+                  and (found := p.search(dest, check_in, nights, adults, children_ages, context)) is not None)
     return [h for h in hotels if not (children_ages and h["adults_only"]) and not (pets and not h["pets_allowed"])]
 
 

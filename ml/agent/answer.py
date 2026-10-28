@@ -65,7 +65,7 @@ def _bundle_facts(b: dict) -> dict:
                 f"багаж {_baggage_text(d)}")
 
     return {"вариант": b["title"], "цена_всего_руб": b["total_rub"], "отель": items["hotel"]["title"],
-            "цена": "демо" if h.get("source") == "osm" else "синтетическая",
+            "цена": {"ostrovok": "Островок", "osm": "демо"}.get(h.get("source"), "синтетическая"),
             "цена_перелёта": flight_price(out),
             "рейтинг": h.get("rating") if h.get("rating") is not None else "оценок гостей в открытых данных нет",
             "питание": MEALS.get(h.get("meal"), h.get("meal")), "номер": h.get("room"),
@@ -133,16 +133,24 @@ def _rule_answer(question: str, facts: dict) -> str:
         return "; ".join(f"{v['вариант']}: {v['район'] or 'район не размечен'}"
                          + (f" — {v['о_районе']}" if v["о_районе"] else "")
                          + (f", {v['адрес']}" if v["адрес"] else "") for v in variants) + "."
+    if re.search(r"отзыв|рейтинг|оценк", q) and variants and any(isinstance(v["рейтинг"], (int, float)) for v in variants):
+        return "; ".join(f"{v['отель']}: оценка гостей {v['рейтинг']} из 10" for v in variants
+                         if isinstance(v["рейтинг"], (int, float))) + " — по отзывам на Островке."
     if re.search(r"отзыв|рейтинг|оценк", q) and variants:
         return ("Оценок гостей в открытых данных нет — не выдумываю их. Есть звёзды, если отель их указал в OpenStreetMap, "
                 "расстояние до моря или подъёмника и сайт отеля.")
     if re.search(r"цен|стоим|дорог|реальн", q) and variants and (
-            any(v["цена"] == "демо" for v in variants) or any("Aviasales" in v["цена_перелёта"] for v in variants)):
+            any(v["цена"] in ("демо", "Островок") for v in variants)
+            or any("Aviasales" in v["цена_перелёта"] for v in variants)):
         parts = []
         if any("Aviasales" in v["цена_перелёта"] for v in variants):
             parts.append("Цены перелётов — с Aviasales: минимальная цена на вашу дату, у самого дешёвого рейса она "
                          "ровно такая, остальные — оценка за более удобное время. Кнопка «Посмотреть билеты» "
                          "откроет поиск на эту дату.")
+        if any(v["цена"] == "Островок" for v in variants):
+            parts.append("Цены отелей — настоящие, из выдачи Островка на ваши даты и состав гостей: самый дешёвый "
+                         "тариф отеля, с его питанием и условиями отмены. Ссылка «Номер на Островке» откроет этот "
+                         "номер на сайте.")
         if any(v["цена"] == "демо" for v in variants):
             parts.append("Отели настоящие, из OpenStreetMap, а цены и наличие — демо: открытых данных о них нет. "
                          "При подключении к инвентарю Островка на их место встанут настоящие.")
