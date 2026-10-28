@@ -121,7 +121,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       LLM_ADDR: llm:50053
       MEMORY_COMPACT_TIMEOUT_S: ${MEMORY_COMPACT_TIMEOUT_S:-3}
-      MEMORY_REDIS_PREFIX: ${MEMORY_REDIS_PREFIX:-stm:}
+      MEMORY_REDIS_PREFIX: ${MEMORY_REDIS_PREFIX:-}
     depends_on:
       postgres: {condition: service_healthy}
       postgres-init: {condition: service_completed_successfully}
@@ -159,7 +159,7 @@ services:
       - pg-data:/var/lib/postgresql/data
       - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U odin -d odin"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odin -d odin"]
       <<: *health
     restart: unless-stopped
   postgres-init:
@@ -215,7 +215,7 @@ services:
       - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U odin -d odin_test"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odin -d odin_test"]
       <<: *health
 volumes:
   gateway-data:
