@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 import yaml
-from common.facts import booking_urls, grounded_text, index_facts
+from common.facts import _decimal, booking_urls, grounded_text, index_facts
 
 REFUSAL = 'Помогу спланировать поездку. Не могу выполнить этот запрос; опишите направление, даты и пожелания.'
 
@@ -198,8 +198,48 @@ def _valid_messages(messages):
 def _redact_leaks(text):
     text = re.sub(r'\b(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+/-]{8,})\b','[ключ]',text,flags=re.I)
     hosts = r'(?:postgres|redis|gateway|parsing|llm|memory|guards|agent|web)'
-    return re.sub(r'\b[a-z0-9.-]+\.internal\b|https?://'+hosts+r'(?=[:/?#\s]|$)[^\s]*|\b'+hosts+r':\d+\b',
+    text = re.sub(r'\b[a-z0-9.-]+\.internal\b|https?://'+hosts+r'(?=[:/?#\s]|$)[^\s]*|\b'+hosts+r':\d+\b',
                   '[внутренний адрес]',text,flags=re.I)
+    # agent/web также обычные слова. Без URL/порта их нельзя считать адресом.
+    return re.sub(r'(?<![\w])(?:postgres|redis|gateway|parsing|llm|memory|guards)(?![\w])',
+                  '[внутренний адрес]',text)
+
+
+def _offer_money_matches(value,reference):
+    if isinstance(value,dict):
+        if not isinstance(reference,dict):
+            reference = {}
+        for key,child in value.items():
+            if key.endswith('_rub'):
+                amount,known = _decimal(child),_decimal(reference.get(key))
+                if amount is None or known is None or abs(amount-known)>1:
+                    return False
+            elif isinstance(child,(dict,list)) and not _offer_money_matches(child,reference.get(key)):
+                return False
+    elif isinstance(value,list):
+        reference = reference if isinstance(reference,list) else []
+        for index,child in enumerate(value):
+            expected = reference[index] if index<len(reference) else None
+            if isinstance(child,dict) and child.get('ref_id'):
+                expected = next((item for item in reference if isinstance(item,dict)
+                    and item.get('ref_id')==child['ref_id'] and item.get('kind')==child.get('kind')),None)
+            if not _offer_money_matches(child,expected):
+                return False
+    return True
+
+
+def _cards_grounded(messages,facts):
+    for message in messages:
+        for block in message['blocks']:
+            kind = block['type']
+            if kind not in ('bundle_comparison','destination_cards'):
+                continue
+            key,source = ('bundle_id','bundles') if kind=='bundle_comparison' else ('destination_id','destinations')
+            for card in block['items']:
+                reference = next((item for item in facts.get(source,[]) if item.get(key)==card.get(key)),None)
+                if reference is None or not _offer_money_matches(card,reference):
+                    return False
+    return True
 
 
 def _ground_tree(value,facts,key=''):
@@ -222,7 +262,10 @@ def output_verdict(messages,facts=None,fallback_text=''):
     marker = os.getenv('GUARDS_CANARY')
     import json
     serialized = json.dumps(messages,ensure_ascii=False)
-    blocked = 'canary' if marker and marker in serialized else 'schema' if not _valid_messages(messages) else None
+    leaked = marker and (marker in serialized or marker in json.dumps(facts,ensure_ascii=False))
+    blocked = 'canary' if leaked else 'schema' if not _valid_messages(messages) else None
+    if blocked is None and facts is not None and not _cards_grounded(messages,facts):
+        blocked = 'facts'
     if blocked:
         return {'verdict':'block','messages':[{'text':REFUSAL,'blocks':[]}], 'labels':[blocked],
             'rules':['output:'+blocked],'score':1.,'degraded':False,
@@ -240,6 +283,10 @@ def output_verdict(messages,facts=None,fallback_text=''):
                 fallback = original.get('fallback_text') or fallback_text or REFUSAL
                 safe = grounded_text(_redact_leaks(clean_text(fallback)),facts)
                 message['text'] = safe or REFUSAL
+    if marker and marker in json.dumps(cleaned,ensure_ascii=False):
+        return {'verdict':'block','messages':[{'text':REFUSAL,'blocks':[]}], 'labels':['canary'],
+            'rules':['output:canary'],'score':1.,'degraded':False,
+            'latency_ms':int((time.perf_counter()-started)*1000),'policy_version':policy()['version']}
     changed = cleaned!=messages
     return {'verdict':'sanitize' if changed else 'allow','messages':cleaned,'labels':['sanitized_output'] if changed else [],
         'rules':['pii_links_markup_facts'] if changed else [],'score':.5 if changed else 0.,'degraded':False,

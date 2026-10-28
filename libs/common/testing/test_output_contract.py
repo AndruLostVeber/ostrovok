@@ -1,4 +1,7 @@
 import secrets
+import copy
+import json
+from pathlib import Path
 from common.sanitize import clean_tree, injection_variants, output_verdict
 
 
@@ -22,6 +25,10 @@ def test_output_block_contract_and_generated_marker(monkeypatch):
     marker = secrets.token_hex(16)
     monkeypatch.setenv('GUARDS_CANARY', marker)
     assert output_verdict([{'text': marker, 'blocks': []}], {})['verdict'] == 'block'
+    assert output_verdict([{'text': 'Готово.', 'blocks': []}], {'summary':{'place':marker}})['verdict']=='block'
+    price = 12_500
+    assert output_verdict([{'text': f'Цена {price+100} ₽.', 'blocks': []}],
+        {'budget_rub':price},fallback_text=marker)['verdict']=='block'
 
 
 def test_structural_osm_ids_are_preserved_and_regular_words_are_not_hosts():
@@ -37,3 +44,18 @@ def test_search_variants_preserve_input_and_cover_transliteration():
     assert text.casefold() in variants
     assert any('хургада' in item and 'сочи' in item for item in variants)
     assert any(item.endswith('сочи') for item in variants)
+
+
+def test_card_prices_are_bound_to_their_offer_even_when_another_price_is_known():
+    path = Path(__file__).resolve().parents[3]/'services/agent/contracts/examples/turn_options.json'
+    response = json.loads(path.read_text())['response']
+    state = response['state']
+    facts = {'brief':state['brief'],'bundles':state['bundles'],'destinations':state['destinations']}
+    assert output_verdict(response['messages'],facts)['verdict'] != 'block'
+    messages = copy.deepcopy(response['messages'])
+    cards = next(block['items'] for message in messages for block in message['blocks'] if block['type']=='bundle_comparison')
+    cards[0]['total_rub'] = cards[1]['total_rub']
+    assert output_verdict(messages,facts)['verdict']=='block'
+    cards[0]['total_rub'] = state['bundles'][0]['total_rub']
+    cards[0]['items'][0]['price_rub'] += 100
+    assert output_verdict(messages,facts)['verdict']=='block'
