@@ -221,3 +221,13 @@ def test_l3_unavailable_is_single_call_and_keeps_l1_l2(monkeypatch):
         monkeypatch.setenv('LLM_ADDR', target)
         result = run_input(Service(Classifier({'injection': .6}), Judge()))
     assert result.verdict == pb.ALLOW and result.degraded and llm.calls['Complete'] == 1
+
+
+def test_l1_uses_canonical_pii_refusal_from_shared_policy(monkeypatch):
+    from common.sanitize import policy
+    monkeypatch.setitem(policy()['labels']['pii'], 'action', 'block')
+    monkeypatch.setitem(policy()['labels']['pii'], 'refusal_text', 'Не передавайте личные данные.')
+    classifier = Classifier()
+    result = run_input(Service(classifier, NoJudge()), 'Телефон +7 999 123-45-67')
+    assert result.verdict == pb.BLOCK and result.refusal_text == 'Не передавайте личные данные.'
+    assert not classifier.calls

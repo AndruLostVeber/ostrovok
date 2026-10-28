@@ -29,10 +29,10 @@ score, задержку, degraded и версию; сырого текста в 
 
 ## Запуск моделей
 
-Python 3.12, отдельное окружение подготовки:
+Python 3.12, отдельное окружение подготовки (системный Python 3.9 не подходит):
 
 ```sh
-python -m pip install -r libs/requirements.txt -r services/guards/requirements.txt -r services/guards/requirements-model-tools.txt
+python -m pip install -r services/guards/tools/requirements.txt
 python services/guards/tools/prepare_models.py --destination /tmp/odin-guards-models
 ```
 
@@ -77,9 +77,11 @@ score — максимум по всем окнам, чтобы не пропу�
 токсичности отдельно от инъекционного denominator.
 
 ```sh
-PYTHONPATH=libs:services/guards python -m guards_service.evaluate --corpus /tmp/odin-guards-corpus --benign-holdout /tmp/odin-guards-independent-holdout.jsonl --require-targets
+GUARDS_CLASSIFIER=onnx GUARDS_INJECTION_MODEL=/tmp/odin-guards-models/injection GUARDS_TOXICITY_MODEL=/tmp/odin-guards-models/toxicity GUARDS_CANARY="$GUARDS_EVAL_CANARY" PYTHONPATH=libs:services/guards python -m guards_service.evaluate --corpus /tmp/odin-guards-corpus --benign-holdout /tmp/odin-guards-independent-holdout2.jsonl --require-targets
 ```
 
+`GUARDS_EVAL_CANARY` задаётся внешним корпусом; перед тестом canary он должен
+совпадать с синтетическим маркером этих fixtures. Боевые маркеры/секреты не нужны.
 CLI запускает настоящий локальный gRPC; `--rpc-target guards:50055` проверяет уже
 работающий сервис. Печатает только агрегаты, per-label precision/recall, SHA256 и
 p95 `CheckInput` с транспортом. Для собственного локального RPC принудительно
