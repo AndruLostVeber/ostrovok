@@ -1,0 +1,52 @@
+name: Submission readiness
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: submission-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  readiness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: odin-submission-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Exact default configuration
+        run: cp .env.example .env
+      - name: Tests without LLM keys or source network
+        run: make test
+      - name: Environment
+        run: |
+          git rev-parse HEAD
+          uname -ms
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+      - name: Timed native build and startup
+        run: |
+          python3 - <<'PYCODE'
+          import subprocess,time,json
+          started=time.monotonic()
+          result=subprocess.run(['docker','compose','up','-d','--build','--wait','--wait-timeout','600'])
+          print(json.dumps({'build_start_seconds':round(time.monotonic()-started,2),'exit_code':result.returncode}),flush=True)
+          raise SystemExit(result.returncode)
+          PYCODE
+      - name: REST to mock order with exact defaults
+        run: python3 scripts/check_submission.py
+      - name: Public legacy MCP to selected bundle
+        run: docker compose exec -T agent python - < scripts/check_legacy_mcp.py
+      - name: Diagnostics
+        if: always()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 60
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v --remove-orphans

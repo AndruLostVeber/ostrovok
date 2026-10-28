@@ -9,7 +9,6 @@ x-python-health: &python-health
 services:
   web:
     build: ./frontend
-    platform: linux/amd64
     ports:
       - "${APP_PORT:-8080}:8080"
     depends_on:
@@ -24,7 +23,6 @@ services:
 
   backend:
     build: ./backend
-    platform: linux/amd64
     env_file:
       - path: .env
         required: false
@@ -43,7 +41,6 @@ services:
 
   agent:
     build: ./ml
-    platform: linux/amd64
     env_file:
       - path: .env
         required: false
@@ -59,10 +56,12 @@ services:
     restart: unless-stopped
 
   travel-mcp:
+    environment:
+      HOTELS_LIVE: "off"
+      FLIGHTS_LIVE: "off"
     build:
       context: .
       dockerfile: mcp/Dockerfile
-    platform: linux/amd64
     env_file:  # AVIASALES_TOKEN, FLIGHTS_LIVE, HOTELS_LIVE — живые цены и ссылки на конкретные билеты
       - path: .env
         required: false
