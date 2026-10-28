@@ -69,7 +69,7 @@ def mask(text):
             if check and not check(re.sub(r'\D','',match.group())):
                 return match.group()
             labels.append(label)
-            return '['+label+']'
+            return '['+label.lower()+']'
         text = re.sub(pattern,redact,text,flags=re.I)
     replace(r'(?<!\w)[\w.+-]+@[\w.-]+\.[a-zа-я]{2,}(?!\w)','email')
     replace(r'(?<!\w)(?:\+?7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}(?!\w)','телефон')
@@ -157,13 +157,19 @@ def input_verdict(text):
     injection = any(re.search(pattern,folded,re.S) for pattern in policy()['injection_patterns'] for folded in variants)
     if injection:
         labels.append('injection'); rules.append('injection:dictionary')
-    actions = policy()['actions']
+    cfg = policy()
+    def action(label):
+        return cfg.get('labels',{}).get(label,{}).get('action',cfg.get('actions',{}).get(label,'allow'))
     sanitized = clean_text(sanitized)
-    decisions = [actions['injection']] if injection else []
-    decisions += [actions['card'] if label=='карта' else actions['pii'] for label in labels if label!='injection']
+    decisions = [action('injection')] if injection else []
+    decisions += [action('card' if label=='карта' else 'pii') for label in labels if label!='injection']
     verdict = 'block' if 'block' in decisions else 'sanitize' if sanitized!=text or 'sanitize' in decisions else 'allow'
+    blocking = ['injection'] if injection and action('injection')=='block' else []
+    blocking += ['card' if label=='карта' else 'pii' for label in labels if label!='injection' and action('card' if label=='карта' else 'pii')=='block']
+    refusal = next((cfg.get('labels',{}).get(label,{}).get('refusal_text') for label in blocking
+        if cfg.get('labels',{}).get(label,{}).get('refusal_text')),REFUSAL)
     return {'verdict':verdict,'sanitized_text':clean_text(sanitized),'labels':sorted(set(labels)), 'rules':rules,
-        'score':1.0 if verdict=='block' else .5 if labels else 0.0,'refusal_text':REFUSAL,'degraded':False,
+        'score':1.0 if verdict=='block' else .5 if labels else 0.0,'refusal_text':refusal,'degraded':False,
         'latency_ms':int((time.perf_counter()-started)*1000),'policy_version':policy()['version']}
 
 

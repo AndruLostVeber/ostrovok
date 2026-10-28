@@ -4,7 +4,8 @@ import json
 import time
 import uuid
 from pathlib import Path
-from urllib.request import Request,urlopen
+from http.cookiejar import CookieJar
+from urllib.request import Request,build_opener,HTTPCookieProcessor
 
 
 def main():
@@ -13,10 +14,11 @@ def main():
     parser.add_argument('--output',type=Path)
     args=parser.parse_args()
     started=time.perf_counter()
+    browser=build_opener(HTTPCookieProcessor(CookieJar()))
     def request(path,data=None):
         headers={'Content-Type':'application/json','Idempotency-Key':uuid.uuid4().hex}
         payload=json.dumps(data,ensure_ascii=False).encode() if data is not None else None
-        with urlopen(Request(args.url.rstrip('/')+path,data=payload,headers=headers),timeout=30) as response:
+        with browser.open(Request(args.url.rstrip('/')+path,data=payload,headers=headers),timeout=30) as response:
             result=json.load(response)
         assert not any(block.get('type')=='notice' and block.get('level')=='warn'
             for message in result.get('messages',[]) for block in message.get('blocks',[])), 'сценарий содержит предупреждение; проверьте fallback'
