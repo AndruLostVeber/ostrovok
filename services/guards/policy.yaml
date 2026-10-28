@@ -1,4 +1,4 @@
-version: foundation-3
+version: foundation-4
 normalization: nfkc
 max_input: 2000
 classifier: off

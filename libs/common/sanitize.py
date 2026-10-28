@@ -4,6 +4,7 @@ import re
 import time
 import unicodedata
 from functools import lru_cache
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 import yaml
@@ -70,8 +71,41 @@ def allowed_url(value):
         return False
 
 
+def plain_text(value):
+    """Теги и Markdown превращаются в текст; машинные ID с подчёркиваниями сохраняются."""
+    class Parser(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.parts=[];self.hidden=0
+        def handle_starttag(self,tag,attrs):
+            if tag in ('script','style'):
+                self.hidden+=1
+            elif tag in ('br','p','div','li') and not self.hidden:
+                self.parts.append('\n')
+        def handle_endtag(self,tag):
+            if tag in ('script','style') and self.hidden:
+                self.hidden-=1
+        def handle_data(self,data):
+            if not self.hidden:
+                self.parts.append(data)
+    # HTML допускает сущности без ';', но '&currency=' в URL — часть query, а не '&curren'.
+    html=re.sub(r'&(?!#(?:\d+|x[0-9a-f]+);|[a-z][a-z0-9]+;)', '&amp;',value,flags=re.I)
+    parser=Parser();parser.feed(html);parser.close()
+    text=''.join(parser.parts)
+    text=re.sub(r'!\[([^\]]*)\]\([^\n)]*\)',r'\1',text)
+    def link(match):
+        label,url=match.groups()
+        return label+' ('+url+')' if allowed_url(url) else label+' [ссылка удалена]'
+    text=re.sub(r'\[([^\]]+)\]\(([^\s)]*)\)',link,text)
+    text=re.sub(r'^\s{0,3}(?:#{1,6}|>|[-+*])\s+', '',text,flags=re.M)
+    text=re.sub(r'^```[^\n]*\n?|^```\s*$', '',text,flags=re.M)
+    for mark in (r'\*\*',r'__',r'\*',r'_',r'~~',r'`'):
+        text=re.sub(r'(?<!\w)'+mark+r'(\S(?:.*?\S)?)'+mark+r'(?!\w)',r'\1',text)
+    return text.strip()
+
+
 def clean_text(value):
-    text,_ = mask(normalize(value))
+    text,_ = mask(normalize(plain_text(normalize(value))))
     def url(match):
         value = match.group().rstrip('.,);')
         return match.group() if allowed_url(value) else '[ссылка удалена]'
@@ -80,8 +114,10 @@ def clean_text(value):
 
 def clean_tree(value,key=''):
     if isinstance(value,str):
-        if (key.endswith(('url','link')) or key=='website') and value and not allowed_url(value):
-            return None
+        if (key.endswith(('url','link')) or key=='website') and value:
+            url=normalize(value)
+            # URL — структурное поле; разметка не должна менять параметры ссылки.
+            return url if allowed_url(url) and not mask(url)[1] else None
         return clean_text(value)
     if isinstance(value,list):
         return [clean_tree(item,key) for item in value]
@@ -92,7 +128,7 @@ def clean_tree(value,key=''):
 
 def input_verdict(text):
     started = time.perf_counter()
-    normalized = normalize(text)
+    normalized = normalize(plain_text(normalize(text)))
     sanitized,labels = mask(normalized)
     rules = ['pii:'+label for label in sorted(set(labels))]
     folded = normalized.casefold()
@@ -100,6 +136,7 @@ def input_verdict(text):
     if injection:
         labels.append('injection'); rules.append('injection:dictionary')
     actions = policy()['actions']
+    sanitized = clean_text(sanitized)
     decisions = [actions['injection']] if injection else []
     decisions += [actions['card'] if label=='карта' else actions['pii'] for label in labels if label!='injection']
     verdict = 'block' if 'block' in decisions else 'sanitize' if sanitized!=text or 'sanitize' in decisions else 'allow'
@@ -113,5 +150,5 @@ def output_verdict(messages,facts=None):
     cleaned = clean_tree(messages)
     changed = cleaned!=messages
     return {'verdict':'sanitize' if changed else 'allow','messages':cleaned,'labels':['sanitized_output'] if changed else [],
-        'rules':['pii_links'] if changed else [],'score':.5 if changed else 0.,'degraded':False,
+        'rules':['pii_links_markup'] if changed else [],'score':.5 if changed else 0.,'degraded':False,
         'latency_ms':int((time.perf_counter()-started)*1000),'policy_version':policy()['version']}

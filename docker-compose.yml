@@ -18,12 +18,18 @@ services:
     restart: unless-stopped
   gateway:
     build: {context: ., dockerfile: services/gateway/Dockerfile}
+    networks:
+      default:
+        gw_priority: 1
+      agent-rpc: {}
     environment:
+      GATEWAY_BIND_PEER: postgres
       AGENT_MODE: ${AGENT_MODE:-live}
       AGENT_ADDR: agent:50051
       MEMORY_ADDR: memory:50054
       GUARDS_ADDR: guards:50055
       GUARDS_FAIL_MODE: ${GUARDS_FAIL_MODE:-open}
+      GUARDS_MAX_INPUT: ${GUARDS_MAX_INPUT:-2000}
       IDEMPOTENCY_HASH_SECRET: ${IDEMPOTENCY_HASH_SECRET:-local-development}
       TURN_DEADLINE_S: ${TURN_DEADLINE_S:-25}
       TRANSPORT: ${TRANSPORT:-grpc}
@@ -33,11 +39,12 @@ services:
       postgres: {condition: service_healthy}
       postgres-init: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; from app.run import bind_host; urllib.request.urlopen('http://'+bind_host()+':8000/health')"]
       <<: *health
     restart: unless-stopped
   agent:
     build: {context: ., dockerfile: services/agent/Dockerfile}
+    networks: [agent-rpc]
     environment:
       TRANSPORT: ${TRANSPORT:-grpc}
       PARSING_ADDR: parsing:50052
@@ -50,6 +57,7 @@ services:
     restart: unless-stopped
   parsing:
     build: {context: ., dockerfile: services/parsing/Dockerfile}
+    networks: [default, agent-rpc]
     environment:
       HOTELS_LIVE: "off"
       FLIGHTS_LIVE: "off"
@@ -67,6 +75,7 @@ services:
     restart: unless-stopped
   llm:
     build: {context: ., dockerfile: services/llm/Dockerfile}
+    networks: [default, agent-rpc]
     environment:
       LLM_PROVIDER: ${LLM_PROVIDER:-none}
       GIGACHAT_CREDENTIALS: ${GIGACHAT_CREDENTIALS:-}
@@ -94,6 +103,8 @@ services:
     restart: unless-stopped
   guards:
     build: {context: ., dockerfile: services/guards/Dockerfile}
+    environment:
+      GUARDS_MAX_INPUT: ${GUARDS_MAX_INPUT:-2000}
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=localhost:50055"]
       <<: *health
@@ -166,3 +177,6 @@ services:
 volumes:
   gateway-data:
   pg-data:
+networks:
+  agent-rpc:
+    internal: true

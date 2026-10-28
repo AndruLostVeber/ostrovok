@@ -3,6 +3,7 @@ TEST_IMAGE := odin-zapros-tests:core
 COMPOSE_PROJECT_NAME ?= odin-zapros
 TEST_PROJECT ?= odin-tests
 PYTEST_ARGS ?=
+EVAL_MODE ?= rules
 
 .PHONY: up down logs dev mock test test-image proto schemas climate flights examples contracts eval
 up:
@@ -44,10 +45,10 @@ flights:
 	python data/build_flights.py --origins MOW,LED --all-destinations --months $(MONTHS)
 
 examples: proto
-	docker run --rm --network "$(COMPOSE_PROJECT_NAME)_default" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python services/agent/scripts/record_examples.py --agent agent:50051
+	docker run --rm --network "$(COMPOSE_PROJECT_NAME)_agent-rpc" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python services/agent/scripts/record_examples.py --agent agent:50051
 
 contracts: proto
 	docker run --rm -v "$(CURDIR)":/repo -w /repo $(TEST_IMAGE) python scripts/check_contracts.py
 
 eval: proto
-	docker run --rm --network "$(COMPOSE_PROJECT_NAME)_default" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python services/agent/eval/run_eval.py --mode both
+	docker run --rm --network "$(COMPOSE_PROJECT_NAME)_default" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python services/agent/eval/run_eval.py --mode $(EVAL_MODE)

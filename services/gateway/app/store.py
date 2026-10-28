@@ -65,7 +65,7 @@ class Store:
         return self.get_session(sid)
 
     def get_session(self,sid):
-        # State, cart and history belong to the same committed snapshot.
+        # Состояние, корзина и сообщения читаются из одного снимка.
         with self.transaction(isolation_level='REPEATABLE READ') as c:
             row = c.execute(select(m.trip_states.c.state,m.trip_states.c.version,m.sessions.c.user_id)
                 .join(m.sessions,m.sessions.c.id==m.trip_states.c.session_id).where(m.trip_states.c.session_id==sid)).mappings().first()

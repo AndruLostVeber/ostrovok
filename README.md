@@ -5,10 +5,18 @@
 
 Репозиторий проходит последовательную миграцию. Текущий этап — **1.3, фундамент Gateway**; результаты приёмки и следующие этапы в [плане выполнения](docs/IMPLEMENTATION_PLAN.md).
 Ветка `main` остаётся исходной до тега `submission`; функциональные треки начнутся после принятия всего фундамента.
+Этот README описывает `core/1.3-gateway`, а не старый `main@bceed1a`.
+Проверки PR не означают, что версия для сдачи уже готова: см. [рубежи сдачи](docs/SUBMISSION.md).
 
 ## Запуск
 
-Нужен Docker с Compose v2:
+Нужен Docker с [Compose 2.33.1+](https://docs.docker.com/reference/compose-file/services/#gw_priority).
+Для отдельной проверки опубликованного фундамента:
+
+```sh
+git clone --branch core/1.3-gateway https://github.com/AndruLostVeber/ostrovok.git
+cd ostrovok
+```
 
 ```sh
 cp .env.example .env
@@ -18,6 +26,15 @@ docker compose up --build
 Открыть [localhost:8080](http://localhost:8080). Остановить: `docker compose down`.
 `make dev` дополнительно открывает внутренние порты на localhost и диагностический MCP parsing.
 `make mock` запускает записанные ответы для разработки витрины.
+
+Маршруты: `/` — интерфейс, `/health` — `{"status":"ok"}`, `/api` — REST, `/mcp` — внешний MCP.
+Учётных записей и паролей пользователя нет. Пока нет GW1, знание session_id даёт доступ к поездке;
+авторизацию, копирование чужой корзины и «Забыть меня» не объявляем реализованными.
+
+Локальный стенд: Linux/ARM64 в Docker VM, 6 CPU и около 11.7 GiB RAM; минимальные ресурсы не измерены.
+Первая сборка требует доступа к Docker Hub, PyPI и npm. После сборки сценарий работает на локальном seed без сети источников.
+Сидирование автоматическое: parsing загружает локальный seed перелётов в PostgreSQL при старте;
+климат, направления и OSM-отели читаются из `data/`. Ручной `make seed` не нужен.
 
 ## Сервисы
 
@@ -56,9 +73,16 @@ make test       # компиляция proto и тесты в изолирова
 make schemas    # схема и TypeScript из модели
 make examples   # примеры ходов через gRPC, при поднятом compose
 make contracts  # примеры по схемам
+make eval       # 45 обычных сценариев, без LLM-ключей; нужен поднятый compose
+python3 scripts/check_agent_isolation.py  # реальная изоляция сети агента; нужен make test-image
+python3 scripts/check_submission.py       # REST до имитации заказа, без Python-зависимостей
 ```
 
 Исходный прогон до изменений: **246 passed**. Точные результаты текущего этапа публикуются в плане выполнения.
+Текущие [метрики агента](services/agent/eval/REPORT.md): 45/45 до корзины, точность разбора полей 91%,
+0 ошибок состыковок и 0 нарушений жёстких фильтров; 6/7 географических сценариев, бюджет выполнен в 5/6.
+Это проверка агента через gRPC-инструменты, без Gateway/guards и браузера. Живой LLM в этом прогоне не проверялся;
+его прежние результаты сохранены отдельно в [историческом отчёте](services/agent/eval/HISTORICAL_REPORT.md).
 Сценарий без ключей: «к морю в ноябре из Москвы на неделю вдвоём» → выбрать направление → выбрать пакет → корзина.
 
 Gateway хранит версии и историю TripState, а каждый ход фиксирует одной короткой транзакцией.
@@ -74,10 +98,25 @@ Memory получает события из outbox с неизменными и�
 PostgreSQL обязателен для сервисов хранения; Redis пока не участвует в ходе.
 Фронт применяет только состояние сервера. Корзину создаёт явный выбор пакета, checkout имитирует оплату.
 
+| Отказ | Фактическое поведение фундамента |
+|---|---|
+| llm | Разбор на правилах, объяснения по шаблонам |
+| redis | На ход пока не влияет; STM/LLM-кэш ещё не подключены |
+| memory | История из Gateway, без профиля; outbox ждёт восстановления и доставляет события |
+| guards | Локальный L1 в режиме open; closed возвращает отказ с прежней версией |
+| внешний источник | Разрешённый провайдер использует кэш/запасные данные; единый механизм всех источников — PA1/PA4 |
+| agent | Ошибка хода с прежним состоянием; автоматическая подстановка записанного мока отключена |
+| PostgreSQL | Сервисы хранения не готовы; новая запись/ход недоступны до восстановления |
+
+Агент подключён только к internal-сети: исходящие соединения доступны к parsing/llm.
+Gateway принимает его ответы, но HTTP Gateway слушает только собственный адрес сети БД.
+У агента нет DATABASE_URL, ключей, persistent mounts и внешнего маршрута.
+
 ## Документация
 
 [Архитектура](docs/ARCHITECTURE.md), [схема draw.io](docs/architecture.drawio),
 [MCP](docs/MCP_TOOLS.md), [порядок работы](CONTRIBUTING.md), [задачи сдачи](TASKS.md), [кейс](docs/CASE.md).
+[Гварды](docs/GUARDS.md), [оставшиеся пункты плана](docs/reports/REMAINING.md), [сдача и сценарий видео](docs/SUBMISSION.md).
 Сдача требует чистого запуска на другой машине, видео собственным голосом и репозитория организаторов; эти внешние пункты пока не подтверждены.
 
 ## Перенос старых данных
@@ -85,6 +124,17 @@ PostgreSQL обязателен для сервисов хранения; Redis 
 Сначала остановить прежний Gateway/parsing и сделать backup/checkpoint SQLite.
 `PYTHONPATH=libs:services/gateway:services/parsing python scripts/migrate_sqlite_to_pg.py --app-db /backup/app.db --flights-db /backup/flights.db`
 использует `GATEWAY_DATABASE_URL` и `PARSING_DATABASE_URL` после Alembic миграций. Исходники открываются только для чтения; активный WAL отклоняется.
+В Docker удобнее выполнить импорт каждой базы в контейнере её владельца после `docker compose up --wait`:
+каталог backup должен быть доступен Docker, а копии файлов — читаемы UID 10001. Монтирование остаётся read-only.
+
+```sh
+docker compose run --rm --no-deps -v "$PWD:/repo:ro" -v /absolute/backup:/backup:ro \
+  -e PYTHONPATH=/app/libs:/repo/services/gateway:/repo/services/parsing \
+  gateway sh -c 'GATEWAY_DATABASE_URL="$DATABASE_URL" python /repo/scripts/migrate_sqlite_to_pg.py --app-db /backup/app.db'
+docker compose run --rm --no-deps -v "$PWD:/repo:ro" -v /absolute/backup:/backup:ro \
+  -e PYTHONPATH=/app/libs:/repo/services/gateway:/repo/services/parsing \
+  parsing sh -c 'PARSING_DATABASE_URL="$DATABASE_URL" python /repo/scripts/migrate_sqlite_to_pg.py --flights-db /backup/flights.db'
+```
 Повтор импорта не создаёт дубликаты, старый кэш не вытесняет свежий. Старый volume сохраняется для сверки.
 Тесты работают в отдельном `postgres-test`, обычные изменения откатываются после каждого теста.
 

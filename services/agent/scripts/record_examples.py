@@ -3,7 +3,7 @@
 Примеры нужны трём сторонам: это формат входа/выхода агента (services/agent/contracts/examples), заготовки
 мок-агента бэкенда (services/gateway/app/mocks) и регрессия — после правок агента их можно перезаписать и сравнить.
 
-Запуск: make dev, затем python services/agent/scripts/record_examples.py [--agent http://localhost:18001]
+Запуск: make examples при поднятом compose; из dev-хоста --agent localhost:15051.
 """
 
 import argparse
