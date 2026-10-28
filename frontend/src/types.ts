@@ -23,8 +23,9 @@ export interface ItemDetails {
   to_beach_m?: number | null; kids_friendly?: boolean; checkin_time?: string; checkout_time?: string;
   // настоящие отели из OpenStreetMap: что известно наверняка; цены и наличие у них — демо
   kind?: string; address?: string; website?: string; osm_url?: string; district?: string; district_note?: string;
-  to_lift_m?: number | null; source?: "osm" | "synthetic" | "aviasales"; price_note?: string; demo_fields?: string[];
-  // настоящие рейсы из Aviasales: перевозчик, ссылка на билет и когда цену нашли
+  to_lift_m?: number | null; source?: "osm" | "synthetic" | "aviasales" | "aviasales_calendar"; price_note?: string; demo_fields?: string[];
+  // рейсы: ссылка на поиск Aviasales есть у всех; у настоящих ещё перевозчик и когда цену нашли.
+  // aviasales_calendar — цена из календаря Aviasales на дату, время и перевозчик — ориентир
   carrier?: string; booking_url?: string; found_at?: string;
 }
 export interface BundleItem {

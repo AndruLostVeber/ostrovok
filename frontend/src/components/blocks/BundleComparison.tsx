@@ -78,6 +78,8 @@ function Segment({ item }: { item: BundleItem }) {
   const d = item.details ?? {};
   const train = d.mode === "train";
   const real = d.source === "aviasales";
+  const calendar = d.source === "aviasales_calendar";
+  const exact = calendar && !d.price_note?.startsWith("оценка");
   const route = d.stops
     ? `пересадка${d.via ? ` в ${d.via === "IST" ? "Стамбуле" : d.via}` : ""}${d.layover_min ? `, ждать ${duration(d.layover_min)}` : ""}`
     : "без пересадок";
@@ -87,13 +89,21 @@ function Segment({ item }: { item: BundleItem }) {
       <span>{clock(item.start_at)} → {clock(item.end_at)} · {duration(d.duration_min)}</span>
       <small>
         {real && d.carrier ? `${d.carrier} · ` : ""}{route}
-        {train || real ? "" : d.baggage ? " · с багажом" : " · без багажа"}
+        {train || real || calendar ? "" : d.baggage ? " · с багажом" : " · без багажа"}
+        {calendar ? " · время — ориентир" : ""}
       </small>
-      {real && (
+      {(real || calendar || d.booking_url) && (
         <span className="segment__source">
-          <span className="segment__real" title={d.found_at ? `Цена найдена ${day(d.found_at)}` : undefined}>
-            настоящая цена
-          </span>
+          {real && (
+            <span className="segment__real" title={d.found_at ? `Цена найдена ${day(d.found_at)}` : undefined}>
+              настоящая цена
+            </span>
+          )}
+          {calendar && (
+            <span className={exact ? "segment__real" : "segment__real segment__real--estimate"} title={d.price_note}>
+              {exact ? "цена Aviasales" : "оценка по Aviasales"}
+            </span>
+          )}
           {d.booking_url && (
             <a href={d.booking_url} target="_blank" rel="noreferrer nofollow">
               Посмотреть билеты <ExternalLink size={12} />

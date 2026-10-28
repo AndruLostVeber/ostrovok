@@ -45,6 +45,15 @@ CREATE TABLE IF NOT EXISTS fetch_log (
     rows        INTEGER NOT NULL,
     PRIMARY KEY (origin, destination, period)
 );
+
+-- календарь минимальных цен Aviasales (aviasales_live.py): цена на день, без рейса и времени
+CREATE TABLE IF NOT EXISTS calendar_prices (
+    origin      TEXT    NOT NULL,
+    destination TEXT    NOT NULL,
+    depart_date TEXT    NOT NULL,
+    price_rub   INTEGER NOT NULL,
+    PRIMARY KEY (origin, destination, depart_date)
+);
 """
 
 
@@ -102,6 +111,29 @@ def log_fetch(conn: sqlite3.Connection, origin: str, destination: str, period: s
         (origin, destination, period, datetime.now().astimezone().isoformat(timespec="seconds"), rows),
     )
     conn.commit()
+
+
+def save_calendar(conn: sqlite3.Connection, origin: str, destination: str, period: str,
+                  prices: dict[str, int]) -> None:
+    """Месяц календаря целиком: старые дни месяца заменяем, пустой ответ тоже запоминаем в fetch_log."""
+    conn.execute("DELETE FROM calendar_prices WHERE origin = ? AND destination = ? AND depart_date LIKE ?",
+                 (origin, destination, f"{period}-%"))
+    conn.executemany("INSERT INTO calendar_prices VALUES (?, ?, ?, ?)",
+                     [(origin, destination, day, price) for day, price in prices.items()])
+    log_fetch(conn, origin, destination, f"calendar:{period}", len(prices))
+
+
+def load_calendar(conn: sqlite3.Connection, origin: str, destination: str, period: str,
+                  max_age_hours: int) -> dict[str, int] | None:
+    """None — месяц не забирали или данные старше max_age_hours; {} — забирали, цен нет."""
+    row = conn.execute("SELECT fetched_at FROM fetch_log WHERE origin = ? AND destination = ? AND period = ?",
+                       (origin, destination, f"calendar:{period}")).fetchone()
+    if not row or datetime.fromisoformat(row["fetched_at"]) < datetime.now().astimezone() - timedelta(hours=max_age_hours):
+        return None
+    cur = conn.execute("""SELECT depart_date, price_rub FROM calendar_prices
+                          WHERE origin = ? AND destination = ? AND depart_date LIKE ?""",
+                       (origin, destination, f"{period}-%"))
+    return {r["depart_date"]: r["price_rub"] for r in cur.fetchall()}
 
 
 def segments(conn: sqlite3.Connection, origin: str, destination: str, day: date,

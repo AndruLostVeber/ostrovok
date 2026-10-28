@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import flights, providers
+from travel_mcp import aviasales_live, flights, providers
 
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parents[2] / "data"))
 BEACH_DEFAULTS = {"min_sea_c": 24.0, "min_air_c": 25.0}
@@ -116,6 +116,12 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
     pax = adults + 0.75 * children
 
     items, rejected = [], []
+    day = date.fromisoformat(date_out) if date_out else _default_day(month)
+    if origin and flights.source() != "synthetic":
+        # цены Aviasales на месяц туда и обратно — разом и параллельно, а не по запросу на направление
+        air = aviasales_live.airport
+        aviasales_live.prefetch(DATA_DIR, [r for d in destinations().values() for r in (
+            (air(origin), air(d), day), (air(d), air(origin), day + timedelta(days=nights)))])
     for dest in destinations().values():
         if origin and (dest["id"] == origin_id or _km(origin, dest) < NEAR_KM):  # из Сочи на Поляну не летают
             continue
@@ -137,7 +143,6 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
             rejected.append({"destination_id": dest["id"], "city": dest["city"], "country": dest["country"],
                              "aliases": dest.get("aliases", []), "reason": "; ".join(reasons)})
             continue
-        day = date.fromisoformat(date_out) if date_out else _default_day(month)
         est_total = min_trip_price(origin_id, dest["id"], day, nights, adults, children, pets)
         if est_total is None:  # на эти даты нет отелей или рейсов — грубая оценка по справочнику
             est_total = int(dest["hotel_night_rub"] * nights * max(1.0, pax / 2)
@@ -177,6 +182,10 @@ def _one_way(origin: dict, dest: dict, day: date, pax: float, forward: bool) -> 
     if flights.source() == "aviasales":
         return []  # режим «только реальные»: не подменяем их генератором молча
 
+    # нет рейсов в БД — берём минимальную цену дня из календаря Aviasales (без токена, aviasales_live.py)
+    live = (aviasales_live.price(DATA_DIR, aviasales_live.airport(src), aviasales_live.airport(dst), day)
+            if flights.source() != "synthetic" else None)
+    cheapest_k = min(k for _, k, _, _ in FLIGHT_SLOTS)
     rng = _rng("fl", src["id"], dst["id"], day.isoformat())
     out = []
     for i, (dep_hour, price_k, baggage, layover) in enumerate(FLIGHT_SLOTS):
@@ -184,9 +193,18 @@ def _one_way(origin: dict, dest: dict, day: date, pax: float, forward: bool) -> 
         layover_min = layover if stops else 0
         minutes = int((hours - (3.5 if stops else 0)) * 60 + rng.randint(-20, 40) + layover_min)
         price = int(base * price_k * pax * rng.uniform(0.92, 1.1))
+        if live:
+            price = int(live * price_k / cheapest_k * pax)  # самый дешёвый слот — ровно цена Aviasales
         seg_id = f"fl_{src['id']}_{dst['id']}_{day:%Y%m%d}_{i}"
-        out.append(_segment("flight", seg_id, "Синтетик Эйр", depart, minutes, dst["tz"], stops, price, baggage,
-                            via="IST" if stops else None, layover_min=layover_min))
+        seg = _segment("flight", seg_id, "Синтетик Эйр", depart, minutes, dst["tz"], stops, price, baggage,
+                       via="IST" if stops else None, layover_min=layover_min)
+        seg["booking_url"] = flights.booking_url({}, src, dst, day, int(pax))
+        if live:
+            exact = price_k == cheapest_k
+            seg.update(source="aviasales_calendar", demo_fields=["depart_at", "carrier", "baggage"],
+                       price_note="минимальная цена Aviasales на эту дату" if exact else
+                       f"оценка: минимум Aviasales на дату × {price_k / cheapest_k:.2f} за удобное время".replace(".", ","))
+        out.append(seg)
     out += _trains(origin, dest, src, dst, day, pax, rng)
     return out
 
