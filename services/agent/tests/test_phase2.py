@@ -324,3 +324,16 @@ def test_children_ages_question_is_not_hidden_behind_three_other_questions():
     cards = questions(result)
     assert len(cards) <= 3 and "q_children" in [c["question_id"] for c in cards]
     assert result["state"]["brief"]["children_ages"] == []
+
+
+def test_eval_persona_skips_optional_unknown_budget():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "eval" / "run_eval.py"
+    spec = importlib.util.spec_from_file_location("agent_eval_optional", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    card = graph._question("budget_rub")
+    assert module.answer_for(card, {}) == {"type": "skip_question", "question_id": "q_budget"}
+    assert module.answer_for(card, {"budget_rub": 200000})["option_ids"] == ["200000"]
+    assert module.answer_for(graph._question("adults"), {})["option_ids"] == ["1"]
