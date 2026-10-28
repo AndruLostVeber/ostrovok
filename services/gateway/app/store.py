@@ -1,11 +1,15 @@
 """Короткие транзакции Gateway. Внешние вызовы выполняются после возврата соединения."""
+import asyncio
+import copy
+import hashlib
 import os
 import json
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager,asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import exists,select, insert, update, delete, text
+from sqlalchemy import exists,select, insert, update, delete, text,func,create_engine
+from sqlalchemy.pool import NullPool
 from sqlalchemy.dialects.postgresql import insert as upsert
 from common.db import engine
 from app import models as m
@@ -39,6 +43,9 @@ class LeaseLost(Exception):
 class Store:
     def __init__(self,url=None):
         self.engine = engine(url or os.getenv('GATEWAY_DATABASE_URL') or os.environ['DATABASE_URL'])
+        # Долгие advisory-блокировки используют отдельные соединения: занятый пул
+        # не должен мешать коротким CAS-транзакциям активных ходов.
+        self.locks = create_engine(self.engine.url,poolclass=NullPool,connect_args={'connect_timeout':2})
 
     @contextmanager
     def transaction(self,*,isolation_level=None):
@@ -54,11 +61,122 @@ class Store:
         with self.transaction() as c:
             c.execute(text('select 1'))
 
-    def new_session(self,sid=None):
+    def user_exists(self,uid):
+        with self.transaction() as c:
+            return c.execute(select(m.users.c.id).where(m.users.c.id==uid)).scalar_one_or_none() is not None
+
+    def new_user(self):
+        uid = 'u_'+uuid.uuid4().hex
+        with self.transaction() as c:
+            c.execute(insert(m.users).values(id=uid))
+        return uid
+
+    @asynccontextmanager
+    async def user_lock(self,uid,*,exclusive=False,sid=None):
+        # Блокировка уровня соединения охватывает RPC и конкурентный Forget.
+        # Ожидание вынесено из цикла событий: ожидающий exclusive lock не мешает
+        # текущему владельцу shared lock закончить сетевой вызов.
+        if TEST_CONNECTION is not None:
+            yield
+            return
+        connection = asyncio.create_task(asyncio.to_thread(self.locks.connect))
+        try:
+            c = await asyncio.shield(connection)
+        except asyncio.CancelledError:
+            (await connection).close()
+            raise
+        mode = '' if exclusive else '_shared'
+        acquired = False
+        turn = False
+        try:
+            task = asyncio.create_task(asyncio.to_thread(c.execute,
+                text(f'select pg_advisory_lock{mode}(hashtextextended(:key,0))'),{'key':'user:'+uid}))
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task
+                acquired = True
+                raise
+            acquired = True
+            if sid:
+                turn = c.execute(text('select pg_try_advisory_lock(hashtextextended(:key,0))'),{'key':'turn:'+sid}).scalar_one()
+                if not turn:
+                    from fastapi import HTTPException
+                    raise HTTPException(429,'В этой поездке уже выполняется ход')
+            yield
+        finally:
+            try:
+                if turn:
+                    c.execute(text('select pg_advisory_unlock(hashtextextended(:key,0))'),{'key':'turn:'+sid})
+                if acquired:
+                    c.execute(text(f'select pg_advisory_unlock{mode}(hashtextextended(:key,0))'),{'key':'user:'+uid})
+            finally:
+                c.close()
+
+    def admit_turn(self,uid):
+        with self.transaction() as c:
+            if c.execute(select(m.users.c.id).where(m.users.c.id==uid).with_for_update()).scalar_one_or_none() is None:
+                return False
+            c.execute(delete(m.turn_requests).where(m.turn_requests.c.created_at<utc()-timedelta(minutes=1)))
+            count = c.execute(select(func.count()).select_from(m.turn_requests).where(m.turn_requests.c.user_id==uid)).scalar_one()
+            if count>=30:
+                from fastapi import HTTPException
+                raise HTTPException(429,'Не больше 30 ходов в минуту. Подождите немного.')
+            c.execute(insert(m.turn_requests).values(user_id=uid))
+            return True
+
+    def forget_user(self,uid):
+        with self.transaction() as c:
+            sids = select(m.sessions.c.id).where(m.sessions.c.user_id==uid)
+            c.execute(delete(m.outbox).where((m.outbox.c.payload['user_id'].astext==uid) |
+                m.outbox.c.payload['session_id'].astext.in_(sids)))
+            c.execute(delete(m.users).where(m.users.c.id==uid))
+
+    def delivery_live(self,row):
+        with self.transaction() as c:
+            return c.execute(select(m.outbox.c.id).join(m.sessions,
+                m.sessions.c.id==m.outbox.c.payload['session_id'].astext).join(m.users,m.users.c.id==m.sessions.c.user_id)
+                .where(m.outbox.c.id==row['id'],m.outbox.c.sent_at.is_(None),m.users.c.id==row['payload'].get('user_id'))).first() is not None
+
+    def copy_basket(self,source_sid,bundle_id,uid,*,sid=None):
+        target = sid or 's_'+uuid.uuid4().hex
+        # Вызывающий код задаёт детерминированный sid, изолированный по пользователю.
+        copy_hash = hashlib.sha256((source_sid+':'+bundle_id).encode()).hexdigest()
+        existing = self.get_session(target)
+        if existing is not None:
+            if existing['user_id']!=uid:
+                return None
+            with self.transaction() as c:
+                initial = c.execute(select(m.trip_state_history).where(m.trip_state_history.c.session_id==target,
+                    m.trip_state_history.c.version==0)).mappings().one()
+                if initial['event'].get('copy_hash')!=copy_hash:
+                    from fastapi import HTTPException
+                    raise HTTPException(422,'ключ уже использован для другой корзины')
+            return {**existing,'state':initial['state'],'version':0,'messages':[]}
+        source = self.get_session(source_sid)
+        if source is None or not source['cart'] or source['cart']['bundle']['bundle_id']!=bundle_id:
+            return None
+        state = copy.deepcopy(source['state'])
+        state.update(version=0,stage='cart',order_id=None)
+        copy_session = {'id':target,'user_id':uid,'version':0,'state':state,'messages':[],
+            'cart':{**copy.deepcopy(source['cart']),'session_id':target}}
+        with self.transaction() as c:
+            created = c.execute(upsert(m.sessions).values(id=target,user_id=uid).on_conflict_do_nothing().returning(m.sessions.c.id)).scalar_one_or_none()
+            if created:
+                c.execute(insert(m.trip_states).values(session_id=target,version=0,state=state))
+                c.execute(insert(m.trip_state_history).values(session_id=target,version=0,state=state,
+                    event={'kind':'shared_copy','copy_hash':copy_hash}))
+                self.save_cart(c,copy_session)
+        if not created:
+            return self.copy_basket(source_sid,bundle_id,uid,sid=target)
+        return self.get_session(target)
+
+    def new_session(self,sid=None,user_id=None):
         sid = sid or 's_'+uuid.uuid4().hex
+        user_id = user_id or self.new_user()
         state = empty_state()
         with self.transaction() as c:
-            created = c.execute(upsert(m.sessions).values(id=sid).on_conflict_do_nothing(index_elements=['id']).returning(m.sessions.c.id)).scalar_one_or_none()
+            created = c.execute(upsert(m.sessions).values(id=sid,user_id=user_id).on_conflict_do_nothing(index_elements=['id']).returning(m.sessions.c.id)).scalar_one_or_none()
             if created is not None:
                 c.execute(insert(m.trip_states).values(session_id=sid,version=0,state=state))
                 c.execute(insert(m.trip_state_history).values(session_id=sid,version=0,state=state,event={'kind':'created'}))
@@ -150,7 +268,7 @@ class Store:
             return c.execute(select(m.idempotency_keys.c.response).where(m.idempotency_keys.c.key==key,
                 m.idempotency_keys.c.session_id==sid,m.idempotency_keys.c.request_hash==digest)).scalar_one_or_none()
 
-    def commit_turn(self,session,event,key,owner,response,messages,guards,*,change=True,order=None,preference=None):
+    def commit_turn(self,session,event,key,owner,response,messages,guards,*,change=True,order=None,preference=None,preference_details=None):
         sid = session['id']
         with self.transaction() as c:
             c.execute(text('select pg_advisory_xact_lock(hashtext(:key))'),{'key':'stream:'+sid})
@@ -179,10 +297,13 @@ class Store:
                 self.enqueue(c,'memory.Append',{'session_id':sid,'message_id':msg['id'],'role':msg['role'],
                     'text':msg['text'],'at':msg['created_at'],'user_id':session.get('user_id') or '','schema_version':'1'})
             if preference:
-                event_id = uuid.uuid4().hex
-                self.enqueue(c,'memory.Remember',{'user_id':session.get('user_id') or '', 'event_id':event_id,
-                    'kind':preference,'payload_json':json.dumps(event,ensure_ascii=False),
-                    'session_id':sid,'schema_version':'1'})
+                snapshot = {'action':(event.get('action') or {}).get('type') or ('select_bundle' if event['kind']=='cart' else event['kind']),
+                    'brief':session['state']['brief'],'chosen_bundle':(session.get('cart') or {}).get('bundle'),
+                    'stage':session['state']['stage']}
+                for extra in preference_details or [{}]:
+                    self.enqueue(c,'memory.Remember',{'user_id':session.get('user_id') or '', 'event_id':uuid.uuid4().hex,
+                        'kind':preference,'payload_json':json.dumps({**snapshot,**extra},ensure_ascii=False),
+                        'session_id':sid,'schema_version':'1'})
             for direction,verdict in guards:
                 c.execute(insert(m.guard_events).values(id=uuid.uuid4().hex,session_id=sid,
                     message_id=next((msg['id'] for msg in messages if msg['role']==('user' if direction=='in' else 'agent')),None),

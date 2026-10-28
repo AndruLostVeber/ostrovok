@@ -13,11 +13,11 @@ async def guard(sid,*,text=None,messages=None,facts=None):
             stub = gr.GuardsStub(c)
             if text is not None:
                 value = await stub.CheckInput(gp.InputRequest(session_id=sid,channel='gateway',text=text,locale='ru'),
-                    timeout=timeout(.15),metadata=metadata())
+                    timeout=timeout(float(os.getenv("GUARDS_RPC_TIMEOUT_S","1"))),metadata=metadata())
                 extra = {'sanitized_text':value.sanitized_text,'refusal_text':value.refusal_text}
             else:
                 value = await stub.CheckOutput(gp.OutputRequest(session_id=sid,messages_json=json.dumps(messages,ensure_ascii=False),
-                    facts_json=json.dumps(facts,ensure_ascii=False),schema_version=SCHEMA_VERSION),timeout=timeout(.15),metadata=metadata())
+                    facts_json=json.dumps(facts,ensure_ascii=False),schema_version=SCHEMA_VERSION),timeout=timeout(float(os.getenv("GUARDS_RPC_TIMEOUT_S","1"))),metadata=metadata())
                 extra = {'messages':json.loads(value.messages_json)}
                 if not isinstance(extra['messages'],list):
                     raise ValueError('неверный формат сообщений')
@@ -35,6 +35,7 @@ async def guard(sid,*,text=None,messages=None,facts=None):
 
 async def memory_context(session):
     fallback = clean_tree({'history':[{'role':m['role'],'text':m['text']} for m in session['messages'][-10:]],'profile':{}})
+    profile = {}
     try:
         async with asyncio.timeout(min(.3,timeout())):
             async with channel(os.getenv('MEMORY_ADDR','memory:50054'),retries=False) as c:
@@ -49,7 +50,14 @@ async def memory_context(session):
                 return clean_tree({'history':[{'role':m.role,'text':m.text} for m in value.story],
                     'summary':value.summary,'profile':profile}),False
     except Exception:
-        return fallback,True
+        return {**fallback,'profile':clean_tree(profile)},True
+
+
+async def forget(uid):
+    async with channel(os.getenv('MEMORY_ADDR','memory:50054'),retries=False) as c:
+        reply = await mr.MemoryStub(c).Forget(mp.UserRequest(user_id=uid),timeout=timeout(3),metadata=metadata())
+        if not reply.ok:
+            raise RuntimeError('память не подтвердила удаление')
 
 
 async def deliver(row):

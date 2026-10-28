@@ -39,11 +39,16 @@ async def _turn(event,session_id=None,idempotency_key=None):
     import uuid
     from app.turns import run_turn
     from app.store import STORE
+    from app.identity import require_user
+    uid = require_user()
     if session_id is None:
         if not idempotency_key:
             raise ValueError('нужен idempotency_key')
-        session_id = 's_'+uuid.uuid5(uuid.NAMESPACE_URL,'odin-mcp:'+idempotency_key).hex
-        STORE.new_session(session_id)
+        session_id = 's_'+uuid.uuid5(uuid.NAMESPACE_URL,'odin-mcp:'+uid+':'+idempotency_key).hex
+        async with STORE.user_lock(uid):
+            if not STORE.user_exists(uid):
+                raise ValueError('пользователь не найден')
+            STORE.new_session(session_id,user_id=uid)
     response = await run_turn(session_id,event,idempotency_key)
     if response['status']>=400:
         raise ValueError(response['body'].get('detail','ошибка хода'))

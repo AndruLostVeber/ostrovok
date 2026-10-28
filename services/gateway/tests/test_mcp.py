@@ -15,6 +15,8 @@ def test_mcp_gateway_to_cart_without_client_state(monkeypatch):
         with running_service(agent_pb2_grpc.add_AgentServicer_to_server, Service()) as target:
             monkeypatch.setenv('AGENT_ADDR', target)
             async def scenario():
+                from app.identity import current_user
+                current_user.set(main.STORE.new_user())
                 async with Client(mcp) as client:
                     tools = await client.list_tools()
                     assert {t.name for t in tools} == {'plan_trip','select'}
