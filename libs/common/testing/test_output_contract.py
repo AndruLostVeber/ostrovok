@@ -5,6 +5,19 @@ from pathlib import Path
 from common.sanitize import clean_tree, injection_variants, output_verdict
 
 
+def test_input_policy_labels_override_legacy_actions_and_keep_refusal(monkeypatch):
+    from common import sanitize
+    cfg = copy.deepcopy(sanitize.policy())
+    cfg['labels'] = {'pii':{'action':'block','refusal_text':'Не присылайте личные контакты.'}}
+    monkeypatch.setattr(sanitize,'policy',lambda:cfg)
+    result = sanitize.input_verdict('Контакт visitor@example.org')
+    assert result['verdict']=='block'
+    assert result['refusal_text']==cfg['labels']['pii']['refusal_text']
+    assert 'visitor@example.org' not in result['sanitized_text']
+    cfg['labels']['pii']['action']='sanitize'
+    assert sanitize.input_verdict('Контакт visitor@example.org')['verdict']=='sanitize'
+
+
 def test_grounded_price_and_fallback_use_the_same_common_boundary():
     price = 12_500
     facts = {'brief': {'budget_rub': 20_000}, 'bundles': [{'total_rub': price}]}

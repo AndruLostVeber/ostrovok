@@ -1,6 +1,6 @@
 {
   "base": "8debdefbc9fce82317a824776393c529388cbf35",
-  "contract": "phase2-contract-3",
+  "contract": "phase2-contract-4",
   "directories": [
     "api/proto",
     "api/schemas",
@@ -10,7 +10,7 @@
   ],
   "files": {
     "api/agent.yaml": "f228f7244bb12b063eebdd0cdf20a2ace47e8e963875ed7a5f0b69a88aa0a02f",
-    "api/openapi.yaml": "8715de8afe2ffb5d1a1fb66296a182bd79f8e150f852adeb4d770c8e3de1668a",
+    "api/openapi.yaml": "f2a5a8699cbe948bd83a85d00e80243b022135892b6f7ceea07a260f6355f373",
     "api/proto/agent.proto": "a8a5160f9e4ca7d570e77b15d4fbc7d7dc5088fd1b86ff8bd91b33279459e704",
     "api/proto/guards.proto": "3616a7e6dde5055fbf0bfc30d4bcc1c9816ac611664e09a3935eeab4c095b0ab",
     "api/proto/llm.proto": "d72acad2ab0ccc94f1a9faeeba943199c1b2449699c7f5cbc6fd52f910838d25",
@@ -25,7 +25,7 @@
     "libs/common/json.py": "1a7c005c8a86c264a2dc0df56bdbcfcc2985742fb1f8eda62f731c44838474f8",
     "libs/common/logging.py": "3ee2ccbe8939b0406d02252c89d2c0ad404c0ee8d0da879c0b4a07a6c20b53a2",
     "libs/common/retry.py": "c0338d7b257f4610bfe9317b70fe51c50fcff13d975eed7dc81970711e5302f0",
-    "libs/common/sanitize.py": "679397c687fcd60ad909f36dcda71e8f08f117716adc63406d3561c4352899d0",
+    "libs/common/sanitize.py": "68b0ad8dcfd35aa3ecd7d3d478a911fc159e087804c3e7da39bf3ee311597ccd",
     "libs/common/schemas.py": "2b6665cea3d6c36d6349930256808428bfe8bd8b200ef6d04c4d46a71405c67b",
     "libs/common/testing/__init__.py": "68ce58df15a75f2e96c640f94405bf673f9eb3380d003c5a1f1c00ac15c248b8",
     "libs/common/testing/postgres.py": "609f431776d5ccc8c082a62115778a289cf5c3d5ab89b01e7994a1813767c678",
@@ -33,7 +33,7 @@
     "libs/common/testing/test_contracts.py": "b6e1c4812b7a7473706e222876b6f35d4406e76724d62593140ad458fd9e4c12",
     "libs/common/testing/test_facts.py": "5e2426935da7baff90f63fc4b9f16c9cabc17542fe1326601cebbde3fb84bb0a",
     "libs/common/testing/test_health.py": "dead1d5a6e0c0a35e5ccc57817b964d6c096fc36f37f8ddd8f51d5b0637cb809",
-    "libs/common/testing/test_output_contract.py": "3476bf61c4c203baa3614e5cd72e09403b7c6ba22bf783860ac6859099c8d479",
+    "libs/common/testing/test_output_contract.py": "7825422fb826d7688271cb46de627a6f0f87c2c534011aec6981a5845e8ddd94",
     "libs/common/testing/test_postgres.py": "c2953ec33de32bf9fe033dc525de93eb543b1820fc455238fec6aa7d706cab2b",
     "libs/common/testing/test_retry.py": "f6b2e9e4e9d763a2788bf3ec57df81b2eaea10a15cb8a2d9322aec56817592fd"
   }
