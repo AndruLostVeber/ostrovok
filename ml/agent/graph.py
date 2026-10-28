@@ -455,9 +455,14 @@ def _item(kind: str, ref_id: str, title: str, start: str, end: str, price: int, 
             "price_rub": price, "details": details}
 
 
+# что ещё знаем про настоящий рейс из Aviasales — витрина показывает перевозчика и ссылку на билет
+SEGMENT_EXTRA = ("source", "carrier", "booking_url", "found_at", "demo_fields")
+
+
 def _segment_details(seg: dict) -> dict:
     return {"mode": seg["kind"], "stops": seg["stops"], "baggage": seg["baggage"],
-            "duration_min": seg["duration_min"], "via": seg.get("via"), "layover_min": seg.get("layover_min", 0)}
+            "duration_min": seg["duration_min"], "via": seg.get("via"), "layover_min": seg.get("layover_min", 0),
+            **{k: seg[k] for k in SEGMENT_EXTRA if seg.get(k) is not None}}
 
 
 # что ещё знаем про настоящий отель из OpenStreetMap — витрина показывает адрес, район, сайт и ссылку на карту
@@ -646,11 +651,17 @@ def _trip_facts(brief: dict, city: str) -> dict:
             "пожелания": hints.labels(brief.get("interests") or []) or "нет"}
 
 
+def _baggage_unknown(seg: dict) -> bool:
+    """У рейсов из кэша Travelpayouts признака багажа нет — не выдаём незнание за «без багажа»."""
+    return "baggage" in (seg.get("demo_fields") or [])
+
+
 def _segment_facts(seg: dict) -> dict:
     dep, arr = datetime.fromisoformat(seg["depart_at"]), datetime.fromisoformat(seg["arrive_at"])
     facts = {"вид": "рейс" if seg["kind"] == "flight" else "поезд", "отправление": f"{dep:%d.%m %H:%M}",
              "прибытие": f"{arr:%H:%M}", "в_пути": f"{seg['duration_min'] // 60} ч {seg['duration_min'] % 60} мин",
-             "пересадок": seg["stops"], "багаж": "включён" if seg["baggage"] else "нет"}
+             "пересадок": seg["stops"],
+             "багаж": "нет данных" if _baggage_unknown(seg) else ("включён" if seg["baggage"] else "нет")}
     if seg["stops"]:
         facts["ожидание_пересадки"] = f"{seg.get('layover_min', 0) // 60} ч"
     return facts
@@ -708,7 +719,7 @@ def _explain(label: str, combo: dict, brief: dict) -> dict:
     tradeoffs = []
     if rate["cancellation"] == "non_refundable":
         tradeoffs.append("Невозвратный тариф — дешевле, но деньги не вернуть")
-    if out and not out["baggage"]:
+    if out and not out["baggage"] and not _baggage_unknown(out):
         tradeoffs.append("Тариф без багажа")
     if hotel["to_beach_m"] and hotel["to_beach_m"] > 500:
         tradeoffs.append("Далеко от пляжа")

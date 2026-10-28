@@ -13,10 +13,10 @@ DAY = date(2027, 7, 10)
 
 
 def row(departure_at="2027-07-10T07:40:00+03:00", price=5000, airline="SU", number="1120",
-        transfers=0, duration=145):
+        transfers=0, duration=145, link="/search/MOW1007AER1?t=abc"):
     return {"origin": "MOW", "destination": "AER", "depart_date": departure_at[:10],
             "departure_at": departure_at, "airline": airline, "flight_number": number,
-            "transfers": transfers, "duration_min": duration, "price_rub": price,
+            "transfers": transfers, "duration_min": duration, "price_rub": price, "link": link,
             "found_at": "2027-06-01T10:00:00+03:00",
             "fetched_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "source": "aviasales"}
@@ -74,6 +74,44 @@ def test_segments_in_catalog_format(store):
     assert seg["arrive_at"].startswith("2027-07-10T10:05"), "прилёт = вылет + длительность"
     assert {"id", "kind", "carrier", "depart_at", "arrive_at", "duration_min",
             "stops", "price_rub", "baggage", "via", "layover_min"} <= seg.keys()
+    assert seg["booking_url"] == "https://www.aviasales.ru/search/MOW1007AER1?t=abc"
+
+
+def test_booking_url_falls_back_to_route_search(store):
+    """Нет link в кэше — всё равно даём рабочую ссылку на поиск по маршруту и дате."""
+    data_dir, conn = store
+    flight_store.upsert(conn, [row(link=None)])
+    flights.reset_cache()
+    seg = flights.segments(data_dir, MOW, AER, DAY, pax=1.0, fallback_min=138)[0]
+    assert seg["booking_url"] == "https://www.aviasales.ru/search/MOW1007AER1"
+
+
+def test_marker_is_appended(store, monkeypatch):
+    data_dir, conn = store
+    flight_store.upsert(conn, [row()])
+    monkeypatch.setenv("AVIASALES_MARKER", "12345")
+    flights.reset_cache()
+    seg = flights.segments(data_dir, MOW, AER, DAY, pax=1.0, fallback_min=138)[0]
+    assert seg["booking_url"].endswith("&marker=12345")
+
+
+def test_old_db_without_link_column_migrates(store):
+    """БД, собранная до появления ссылок, не должна требовать пересбора."""
+    data_dir, conn = store
+    conn.execute("ALTER TABLE flight_prices RENAME TO old")
+    conn.execute("""CREATE TABLE flight_prices (
+        origin TEXT, destination TEXT, depart_date TEXT, departure_at TEXT,
+        airline TEXT, flight_number TEXT, transfers INTEGER, duration_min INTEGER,
+        price_rub INTEGER, found_at TEXT, fetched_at TEXT, source TEXT,
+        PRIMARY KEY (origin, destination, depart_date, departure_at, airline, flight_number))""")
+    conn.commit()
+    conn.close()
+    flights.reset_cache()
+    fresh = flight_store.connect(data_dir)
+    cols = {r["name"] for r in fresh.execute("PRAGMA table_info(flight_prices)")}
+    assert "link" in cols, "колонка должна добавиться миграцией"
+    assert flight_store.upsert(fresh, [row()]) == 1
+    fresh.close()
 
 
 def test_fallback_duration_when_api_has_none(store):

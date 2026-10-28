@@ -68,6 +68,28 @@ def _duration(row: dict, fallback_min: int) -> int:
     return int(row["duration_min"]) if row.get("duration_min") else fallback_min
 
 
+SEARCH_HOST = "https://www.aviasales.ru"
+
+
+def booking_url(row: dict, src: dict, dst: dict, day: date) -> str | None:
+    """Ссылка на конкретный билет. API отдаёт относительный путь; если его нет — поиск по маршруту и дате.
+
+    AVIASALES_MARKER — партнёрский маркер; без него ссылка всё равно рабочая.
+    """
+    link = (row.get("link") or "").strip()
+    if link.startswith("http"):
+        url = link
+    elif link:
+        url = SEARCH_HOST + ("" if link.startswith("/") else "/") + link
+    else:
+        # формат поиска Aviasales: ORIGIN + ДДММ + DEST + число пассажиров
+        url = f"{SEARCH_HOST}/search/{src['id']}{day:%d%m}{dst['id']}1"
+    marker = os.getenv("AVIASALES_MARKER", "").strip()
+    if marker and "marker=" not in url:
+        url += ("&" if "?" in url else "?") + f"marker={marker}"
+    return url
+
+
 def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
              fallback_min: int, limit: int = 3) -> list[dict]:
     """Реальные рейсы маршрута на дату в формате каталога. Пусто — зовущий берёт генератор."""
@@ -110,5 +132,6 @@ def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
             "source": "aviasales",
             "demo_fields": ["baggage"],
             "found_at": row.get("found_at"),
+            "booking_url": booking_url(row, src, dst, day),
         })
     return out

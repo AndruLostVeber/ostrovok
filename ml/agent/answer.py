@@ -42,10 +42,17 @@ def _bundle_facts(b: dict) -> dict:
     h = items["hotel"]["details"]
     out, back = items.get("outbound"), items.get("return")  # нет — только отель, дорогу человек берёт на себя
 
+    def _baggage_text(d: dict) -> str:
+        # у рейсов из кэша Travelpayouts признака багажа нет — честнее сказать, что данных нет
+        if "baggage" in (d.get("demo_fields") or []):
+            return "нет данных"
+        return "есть" if d.get("baggage") else "нет"
+
     def seg(s: dict) -> str:
         d = s["details"]
         return (f"{s['start_at'][5:10]} {s['start_at'][11:16]} → {s['end_at'][11:16]}, в пути {d['duration_min'] // 60} ч "
-                f"{d['duration_min'] % 60} мин, пересадок {d['stops']}, багаж {'есть' if d.get('baggage') else 'нет'}")
+                f"{d['duration_min'] % 60} мин, пересадок {d['stops']}, "
+                f"багаж {_baggage_text(d)}")
 
     return {"вариант": b["title"], "цена_всего_руб": b["total_rub"], "отель": items["hotel"]["title"],
             "цена": "демо" if h.get("source") == "osm" else "синтетическая",
@@ -122,8 +129,12 @@ def _rule_answer(question: str, facts: dict) -> str:
         return ("Отели настоящие, из OpenStreetMap, а цены и наличие — демо: открытых данных о них нет. "
                 "При подключении к инвентарю Островка на их место встанут настоящие.")
     if re.search(r"багаж|чемодан", q) and variants:
-        return "; ".join(f"{v['вариант']}: багаж {'включён' if 'багаж есть' in v['туда'] else 'не включён'}"
-                         for v in variants) + "."
+        def _bag(leg: str) -> str:
+            if "багаж нет данных" in leg:  # настоящий рейс: признака багажа в источнике нет
+                return "по багажу данных нет, проверьте по ссылке у рейса"
+            return "багаж включён" if "багаж есть" in leg else "багаж не включён"
+
+        return "; ".join(f"{v['вариант']}: {_bag(v['туда'])}" for v in variants) + "."
     return ("В данных о вариантах ответа на это нет. Могу поменять условия поиска или подобрать другие варианты — "
             "напишите, что важно.")
 
