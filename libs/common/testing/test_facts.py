@@ -43,3 +43,12 @@ def test_currency_prefix_and_short_money_units_are_grounded():
         assert unsupported_money('Цена '+value+'.',facts),value
     for value in ('₽12 500','RUB 12,500','12,5 тыс. ₽','12.5k RUB'):
         assert unsupported_money('Цена '+value+'.',facts)==[],value
+
+
+def test_money_grounding_survives_abbreviations_and_line_wraps():
+    facts={'bundles':[{'total_rub':12500}]}
+    for value in ('999 тыс. ₽','999 млн. руб.','999\n000 ₽','RUB 999 тыс.','RUB 12. 1'):
+        assert grounded_text('Цена '+value+'. Прямой рейс.',facts)=='Прямой рейс.',value
+    for value in ('12,5 тыс. ₽','12\n500 ₽'):
+        text='Цена '+value+'. Прямой рейс.'
+        assert grounded_text(text,facts)==text

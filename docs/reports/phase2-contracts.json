@@ -1,6 +1,6 @@
 {
   "base": "8debdefbc9fce82317a824776393c529388cbf35",
-  "contract": "phase2-contract-6",
+  "contract": "phase2-contract-7",
   "directories": [
     "api/proto",
     "api/schemas",
@@ -19,7 +19,7 @@
     "api/schemas/trip_state.schema.json": "e1549bd0285d3566efd0915badc7f8ac31cd2c4032f6995d9486162f78993477",
     "libs/common/__init__.py": "f7af7c5cb5848ce0e11a8ccb5953e3ba350a4aa367c7905bcee601f4579df91f",
     "libs/common/db.py": "e85cda4e6901c7c0fd1248f25c0cfae4431495be4fbf9478ca4133ef56c78393",
-    "libs/common/facts.py": "7ee0d3f7253315954dee12a9cb81e612b517cd38a0380901d90624817d02e47e",
+    "libs/common/facts.py": "9719cb8fb837f381917694612a14f48facc19e7d12c308a66208099c5d04cf90",
     "libs/common/grpc.py": "9f9e987078b904f2a0facaeb1fb54afd44708be767e9300bf78794f1aa6791f4",
     "libs/common/health_probe.py": "93d0ba752629550e1834539a219c389810b555b030d2e59a631a3de295dc1acf",
     "libs/common/json.py": "1a7c005c8a86c264a2dc0df56bdbcfcc2985742fb1f8eda62f731c44838474f8",
@@ -31,7 +31,7 @@
     "libs/common/testing/postgres.py": "609f431776d5ccc8c082a62115778a289cf5c3d5ab89b01e7994a1813767c678",
     "libs/common/testing/stubs.py": "d4b9f25465a9f3cebdcfa6ae0d6907ffca25491eb22bb8e1c1992e6e54c53db1",
     "libs/common/testing/test_contracts.py": "b6e1c4812b7a7473706e222876b6f35d4406e76724d62593140ad458fd9e4c12",
-    "libs/common/testing/test_facts.py": "5885492734c026e4b4ee311990a1164ee0f6020db59e9a81baf732796e31d27d",
+    "libs/common/testing/test_facts.py": "e7309d6d0c92c0a5274148759373b2b25182fd1354f3a4bce7557278648c4b23",
     "libs/common/testing/test_health.py": "dead1d5a6e0c0a35e5ccc57817b964d6c096fc36f37f8ddd8f51d5b0637cb809",
     "libs/common/testing/test_output_contract.py": "7825422fb826d7688271cb46de627a6f0f87c2c534011aec6981a5845e8ddd94",
     "libs/common/testing/test_postgres.py": "c2953ec33de32bf9fe033dc525de93eb543b1820fc455238fec6aa7d706cab2b",
