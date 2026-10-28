@@ -37,7 +37,7 @@ _conn: sqlite3.Connection | None = None
 
 
 def enabled() -> bool:
-    return os.getenv("FLIGHTS_LIVE", "on").lower() not in ("off", "0", "false", "no")
+    return os.getenv("FLIGHTS_LIVE", "off").lower() not in ("off", "0", "false", "no")
 
 
 def airport(place: dict) -> str:

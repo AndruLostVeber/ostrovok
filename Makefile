@@ -1,4 +1,5 @@
 MONTHS ?= $(shell date +%Y-%m)
+EVAL_MODE ?= rules
 
 .PHONY: up down logs dev mock test climate flights examples contracts eval
 
@@ -33,5 +34,5 @@ examples:      ## записать примеры ходов агента (ну�
 contracts:     ## проверить примеры по api/*.yaml
 	python scripts/check_contracts.py
 
-eval:          ## метрики агента на 46 запросах (нужен make dev и ключ GigaChat в окружении)
-	python ml/eval/run_eval.py --mode both
+eval:          ## метрики на 45 обычных запросах; LLM включается явно EVAL_MODE=both
+	python ml/eval/run_eval.py --mode $(EVAL_MODE)

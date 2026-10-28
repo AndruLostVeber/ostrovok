@@ -64,7 +64,7 @@ def without_waiting():
 
 
 def enabled() -> bool:
-    return os.getenv("HOTELS_LIVE", "on").lower() not in ("off", "0", "false", "no")
+    return os.getenv("HOTELS_LIVE", "off").lower() not in ("off", "0", "false", "no")
 
 
 def _db(data_dir: Path) -> sqlite3.Connection | None:

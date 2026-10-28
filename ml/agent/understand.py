@@ -154,7 +154,7 @@ async def _ask_llm(text: str, brief: dict, history: list[dict]) -> Understood:
     try:
         return Understood.model_validate(llm.extract_json(raw))
     except (ValueError, ValidationError) as exc:
-        log.info("переспрашиваю LLM: %s | ответ: %s", exc, raw[:200])
+        log.info("переспрашиваю LLM: %s", type(exc).__name__)
         messages += [("ai", raw), ("human", f"Ответ не подошёл: {str(exc)[:200]}. Верни только JSON-объект по правилам.")]
         return Understood.model_validate(llm.extract_json(await llm.complete(messages)))
 
@@ -216,7 +216,7 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
                 u.budget_level = None  # «бронируй самое дешёвое» — не «недорого»
         except Exception as exc:  # сеть, лимит, мусор в ответе — не роняем ход
             error = f"{type(exc).__name__}: {exc}"[:200]
-            log.warning("LLM-разбор не удался, беру правила: %s", error)
+            log.warning("LLM-разбор не удался, беру правила")
             u = _from_rules(text, brief)
     else:
         u = _from_rules(text, brief)
