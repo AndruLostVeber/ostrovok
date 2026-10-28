@@ -657,25 +657,7 @@ components:
       additionalProperties: true
 
     TripState:
-      type: object
-      required: [stage, brief, destinations, bundles, pending_questions]
-      properties:
-        stage: { type: string, enum: [brief, destinations, options, cart, ordered] }
-        brief: { $ref: "#/components/schemas/TripBrief" }
-        destinations:
-          type: array
-          items: { $ref: "#/components/schemas/DestinationCard" }
-        bundles:
-          type: array
-          items: { $ref: "#/components/schemas/BundleCard" }
-        selected_bundle_id: { type: [string, "null"] }
-        pending_questions: { type: array, items: { type: string }, description: "question_id без ответа" }
-        order_id: { type: [string, "null"] }
-        auto_pick:
-          type: [string, "null"]
-          enum: [cheapest, balanced, comfort, null]
-          description: "«Сразу бронируй самое дешёвое» — какой пакет агент положит в корзину, как только соберёт варианты"
-
+      $ref: './schemas/trip_state.schema.json'
     TraceStep:
       type: object
       required: [node, summary, status, duration_ms]

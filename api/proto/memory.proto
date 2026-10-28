@@ -1,0 +1,27 @@
+syntax = "proto3";
+package odin.memory.v1;
+service Memory {
+  rpc Append(AppendRequest) returns (Ack);
+  rpc Context(ContextRequest) returns (ContextResponse);
+  rpc Profile(UserRequest) returns (ProfileResponse);
+  rpc Remember(RememberRequest) returns (Ack);
+  rpc SimilarTrips(SimilarRequest) returns (SimilarResponse);
+  rpc Forget(UserRequest) returns (Ack);
+  rpc Reset(ContextRequest) returns (Ack);
+}
+message Ack { bool ok = 1; }
+message AppendRequest {
+  string session_id = 1; string message_id = 2; string role = 3; string text = 4;
+  string at = 5; string user_id = 6; string schema_version = 7;
+}
+message ContextRequest { string session_id = 1; }
+message StoryMessage { string message_id = 1; string role = 2; string text = 3; string at = 4; }
+message ContextResponse { string summary = 1; repeated StoryMessage story = 2; bool stale = 3; }
+message UserRequest { string user_id = 1; }
+message ProfileResponse { string profile_json = 1; string schema_version = 2; }
+message RememberRequest {
+  string user_id = 1; string event_id = 2; string kind = 3; string payload_json = 4;
+  string schema_version = 5; string session_id = 6;
+}
+message SimilarRequest { string user_id = 1; string brief_json = 2; int32 k = 3; string schema_version = 4; }
+message SimilarResponse { string trips_json = 1; string schema_version = 2; }

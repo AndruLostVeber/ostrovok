@@ -1,75 +1,120 @@
 name: odin-zapros
 
-x-python-health: &python-health
+x-health: &health
   interval: 5s
   timeout: 3s
   retries: 12
-  start_period: 10s
+  start_period: 15s
 
 services:
   web:
     build: ./frontend
-    platform: linux/amd64
-    ports:
-      - "${APP_PORT:-8080}:8080"
+    ports: ["${APP_PORT:-8080}:8080"]
     depends_on:
-      backend:
-        condition: service_healthy
+      gateway: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
+      <<: *health
     restart: unless-stopped
-
-  backend:
-    build: ./backend
-    platform: linux/amd64
-    env_file:
-      - path: .env
-        required: false
+  gateway:
+    build: {context: ., dockerfile: services/gateway/Dockerfile}
     environment:
-      AGENT_URL: http://agent:8001
       AGENT_MODE: ${AGENT_MODE:-live}
-    volumes:
-      - backend-data:/data
+      AGENT_ADDR: agent:50051
+      MEMORY_ADDR: memory:50054
+      GUARDS_ADDR: guards:50055
+      TURN_DEADLINE_S: ${TURN_DEADLINE_S:-25}
+      TRANSPORT: ${TRANSPORT:-grpc}
+    volumes: ["gateway-data:/data"]
     depends_on:
-      agent:
-        condition: service_healthy
+      agent: {condition: service_healthy}
+      postgres: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
-      <<: *python-health
+      <<: *health
     restart: unless-stopped
-
   agent:
-    build: ./ml
-    platform: linux/amd64
-    env_file:
-      - path: .env
-        required: false
+    build: {context: ., dockerfile: services/agent/Dockerfile}
     environment:
-      MCP_URL: http://travel-mcp:8002/mcp
-      GIGACHAT_CA_BUNDLE: /app/certs/russian_trusted_root_ca.pem
+      TRANSPORT: ${TRANSPORT:-grpc}
+      PARSING_ADDR: parsing:50052
+      LLM_ADDR: llm:50053
     depends_on:
-      travel-mcp:
-        condition: service_healthy
+      parsing: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
-      <<: *python-health
+      test: ["CMD", "grpc_health_probe", "-addr=localhost:50051"]
+      <<: *health
     restart: unless-stopped
-
-  travel-mcp:
-    build:
-      context: .
-      dockerfile: mcp/Dockerfile
-    platform: linux/amd64
-    env_file:  # AVIASALES_TOKEN, FLIGHTS_LIVE, HOTELS_LIVE — живые цены и ссылки на конкретные билеты
-      - path: .env
-        required: false
+  parsing:
+    build: {context: ., dockerfile: services/parsing/Dockerfile}
+    environment:
+      HOTELS_LIVE: "off"
+      FLIGHTS_LIVE: "off"
+      HOTELS_SOURCE: ${HOTELS_SOURCE:-osm}
+      FLIGHTS_SOURCE: ${FLIGHTS_SOURCE:-auto}
+      TRAVELPAYOUTS_LIVE: ${TRAVELPAYOUTS_LIVE:-off}
+      AVIASALES_TOKEN: ${AVIASALES_TOKEN:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=localhost:50052"]
+      <<: *health
+    restart: unless-stopped
+  llm:
+    build: {context: ., dockerfile: services/llm/Dockerfile}
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      GIGACHAT_CREDENTIALS: ${GIGACHAT_CREDENTIALS:-}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
+      GIGACHAT_MODEL: ${GIGACHAT_MODEL:-GigaChat-3-Ultra}
+      GIGACHAT_CA_BUNDLE: /app/services/llm/certs/russian_trusted_root_ca.pem
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      LLM_CONCURRENCY: ${LLM_CONCURRENCY:-}
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=localhost:50053"]
+      <<: *health
+    restart: unless-stopped
+  memory:
+    build: {context: ., dockerfile: services/memory/Dockerfile}
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=localhost:50054"]
+      <<: *health
+    restart: unless-stopped
+  guards:
+    build: {context: ., dockerfile: services/guards/Dockerfile}
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=localhost:50055"]
+      <<: *health
+    restart: unless-stopped
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: odin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odin-local}
+      POSTGRES_DB: odin
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odin -d odin"]
+      <<: *health
+    restart: unless-stopped
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      <<: *health
+    restart: unless-stopped
+  parsing-mcp:
+    profiles: [dev]
+    build: {context: ., dockerfile: services/parsing/Dockerfile}
+    command: ["python", "-m", "travel_mcp.server"]
+    environment:
+      HOTELS_LIVE: "off"
+      FLIGHTS_LIVE: "off"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
-      <<: *python-health
-    restart: unless-stopped
-
+      <<: *health
 volumes:
-  backend-data:
+  gateway-data:
+  pg-data:

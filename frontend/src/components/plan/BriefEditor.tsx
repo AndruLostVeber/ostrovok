@@ -14,7 +14,7 @@ const TRIP_TYPES: { id: TripType; label: string }[] = [
 const EDITABLE: (keyof TripBrief)[] = ["origin_city", "month", "date_from", "nights", "adults", "children_ages", "pets",
   "budget_rub", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "weights", "interests", "transport",
   "excluded_destinations", "destination_scope"];
-// подписи пожеланий — тот же словарь, что в ml/agent/hints.py
+// подписи пожеланий — тот же словарь, что в services/agent/agent/hints.py
 const INTEREST_NAMES: Record<string, string> = {
   romantic: "Романтика", nightlife: "Ночная жизнь", diving: "Снорклинг и дайвинг", quiet: "Спокойный отдых",
   shopping: "Шопинг", food: "Гастрономия", culture: "Экскурсии", nature: "Природа", all_inclusive: "Всё включено",

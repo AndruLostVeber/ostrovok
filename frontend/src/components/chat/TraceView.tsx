@@ -17,7 +17,7 @@ export function TraceView({ steps }: { steps: TraceStep[] }) {
       <button type="button" className="trace__toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <Bot size={14} />
         Что делал агент · {steps.length} {plural(steps.length, "шаг", "шага", "шагов")}
-        {tools ? ` · ${tools} ${plural(tools, "вызов", "вызова", "вызовов")} MCP` : ""} · {total < 1000 ? `${total} мс` : `${(total / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} с`}
+        {tools ? ` · ${tools} ${plural(tools, "вызов", "вызова", "вызовов")} инструмента` : ""} · {total < 1000 ? `${total} мс` : `${(total / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} с`}
         <ChevronDown size={14} className={open ? "rot" : ""} />
       </button>
       {open && (

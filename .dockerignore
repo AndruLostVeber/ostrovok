@@ -4,8 +4,6 @@
 **/dist
 **/__pycache__
 **/.venv
-frontend
-backend
-ml
-docs
-api
+**/*.db
+libs/common/generated
+odin-zapros-architecture-target.drawio

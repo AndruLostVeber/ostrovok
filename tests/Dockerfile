@@ -1,0 +1,11 @@
+FROM python:3.12.15-slim-bookworm
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /deps
+COPY libs/requirements.txt libs/requirements.txt
+COPY services/agent/requirements*.txt services/agent/
+COPY services/parsing/requirements.txt services/parsing/
+COPY services/gateway/requirements.txt services/gateway/
+COPY services/llm/requirements.txt services/llm/
+COPY requirements-dev.txt .
+RUN pip install -r requirements-dev.txt
+WORKDIR /repo

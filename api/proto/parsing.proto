@@ -1,0 +1,21 @@
+syntax = "proto3";
+package odin.parsing.v1;
+service Parsing {
+  rpc ListOrigins(Query) returns (Result);
+  rpc SearchDestinations(Query) returns (Result);
+  rpc SearchTransport(Query) returns (Result);
+  rpc SearchHotels(Query) returns (Result);
+  rpc SearchTransfers(Query) returns (Result);
+  rpc GetClimate(Query) returns (Result);
+  rpc GetVisaRule(Query) returns (Result);
+  rpc SourceStats(Query) returns (Result);
+}
+// Параметры инструментов — JSON, числа сохраняют целый тип.
+message Query { string params_json = 1; string schema_version = 2; repeated string visas = 3; }
+message SourceUsed { string source = 1; bool live = 2; bool stale = 3; string fetched_at = 4; }
+message Result {
+  string data_json = 1;
+  string schema_version = 2;
+  repeated SourceUsed sources_used = 3;
+  string fetched_at = 4;
+}

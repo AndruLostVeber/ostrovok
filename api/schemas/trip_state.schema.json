@@ -1,0 +1,462 @@
+{
+  "$defs": {
+    "TripBrief": {
+      "properties": {
+        "origin_city": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin City"
+        },
+        "month": {
+          "anyOf": [
+            {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Month"
+        },
+        "date_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date From"
+        },
+        "nights": {
+          "anyOf": [
+            {
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nights"
+        },
+        "adults": {
+          "default": 2,
+          "minimum": 1,
+          "title": "Adults",
+          "type": "integer"
+        },
+        "children_ages": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Children Ages",
+          "type": "array"
+        },
+        "pets": {
+          "default": false,
+          "title": "Pets",
+          "type": "boolean"
+        },
+        "budget_rub": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Budget Rub"
+        },
+        "trip_type": {
+          "default": "any",
+          "enum": [
+            "beach",
+            "city",
+            "mountains",
+            "any"
+          ],
+          "title": "Trip Type",
+          "type": "string"
+        },
+        "min_sea_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Sea C"
+        },
+        "min_air_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Air C"
+        },
+        "max_travel_hours": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Travel Hours"
+        },
+        "visa_free_only": {
+          "default": false,
+          "title": "Visa Free Only",
+          "type": "boolean"
+        },
+        "weights": {
+          "$ref": "#/$defs/Weights",
+          "default": {
+            "price": 0.35,
+            "cancellation": 0.1,
+            "meal": 0.1,
+            "location": 0.15,
+            "travel_time": 0.2,
+            "weather": 0.1
+          }
+        },
+        "interests": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Interests",
+          "type": "array"
+        },
+        "excluded_destinations": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Excluded Destinations",
+          "type": "array"
+        },
+        "destination_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Destination Id"
+        },
+        "wanted_destination": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wanted Destination"
+        },
+        "destination_scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Destination Scope"
+        },
+        "transport": {
+          "default": "included",
+          "enum": [
+            "included",
+            "none"
+          ],
+          "title": "Transport",
+          "type": "string"
+        },
+        "assumptions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "missing": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "sources": {
+          "additionalProperties": {
+            "enum": [
+              "user",
+              "inferred",
+              "default",
+              "profile"
+            ],
+            "type": "string"
+          },
+          "default": {},
+          "title": "Sources",
+          "type": "object"
+        },
+        "asked": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Asked",
+          "type": "array"
+        },
+        "visas": {
+          "default": [],
+          "items": {
+            "enum": [
+              "schengen",
+              "us",
+              "uk"
+            ],
+            "type": "string"
+          },
+          "title": "Visas",
+          "type": "array"
+        },
+        "transport_mode": {
+          "default": "any",
+          "enum": [
+            "any",
+            "flight",
+            "train"
+          ],
+          "title": "Transport Mode",
+          "type": "string"
+        },
+        "kids_unknown": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Kids Unknown",
+          "type": "integer"
+        },
+        "place_guess": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Place Guess"
+        }
+      },
+      "title": "TripBrief",
+      "type": "object"
+    },
+    "Weights": {
+      "properties": {
+        "price": {
+          "default": 0.35,
+          "title": "Price",
+          "type": "number"
+        },
+        "cancellation": {
+          "default": 0.1,
+          "title": "Cancellation",
+          "type": "number"
+        },
+        "meal": {
+          "default": 0.1,
+          "title": "Meal",
+          "type": "number"
+        },
+        "location": {
+          "default": 0.15,
+          "title": "Location",
+          "type": "number"
+        },
+        "travel_time": {
+          "default": 0.2,
+          "title": "Travel Time",
+          "type": "number"
+        },
+        "weather": {
+          "default": 0.1,
+          "title": "Weather",
+          "type": "number"
+        }
+      },
+      "title": "Weights",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "stage": {
+      "default": "brief",
+      "enum": [
+        "brief",
+        "destinations",
+        "options",
+        "cart",
+        "ordered"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "brief": {
+      "$ref": "#/$defs/TripBrief",
+      "default": {
+        "origin_city": null,
+        "month": null,
+        "date_from": null,
+        "nights": null,
+        "adults": 2,
+        "children_ages": [],
+        "pets": false,
+        "budget_rub": null,
+        "trip_type": "any",
+        "min_sea_c": null,
+        "min_air_c": null,
+        "max_travel_hours": null,
+        "visa_free_only": false,
+        "weights": {
+          "cancellation": 0.1,
+          "location": 0.15,
+          "meal": 0.1,
+          "price": 0.35,
+          "travel_time": 0.2,
+          "weather": 0.1
+        },
+        "interests": [],
+        "excluded_destinations": [],
+        "destination_id": null,
+        "wanted_destination": null,
+        "destination_scope": null,
+        "transport": "included",
+        "assumptions": [],
+        "missing": [],
+        "sources": {},
+        "asked": [],
+        "visas": [],
+        "transport_mode": "any",
+        "kids_unknown": 0,
+        "place_guess": null
+      }
+    },
+    "destinations": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Destinations",
+      "type": "array"
+    },
+    "bundles": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Bundles",
+      "type": "array"
+    },
+    "selected_bundle_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Selected Bundle Id"
+    },
+    "pending_questions": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Pending Questions",
+      "type": "array"
+    },
+    "order_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Order Id"
+    },
+    "auto_pick": {
+      "anyOf": [
+        {
+          "enum": [
+            "cheapest",
+            "balanced",
+            "comfort"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Auto Pick"
+    },
+    "summary": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Summary",
+      "type": "object"
+    }
+  },
+  "title": "TripState",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
