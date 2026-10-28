@@ -33,7 +33,7 @@ async def turn(request, on_step=None):
 
 async def validate(bundle, brief):
     if os.getenv("TRANSPORT", "grpc") == "http":
-        async with httpx.AsyncClient(timeout=3) as client:
+        async with httpx.AsyncClient(timeout=timeout(3)) as client:
             response = await client.post(os.getenv("AGENT_URL", "http://agent:8001") + "/agent/validate", json={"bundle": bundle, "brief": brief})
             response.raise_for_status()
             return response.json()

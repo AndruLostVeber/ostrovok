@@ -63,3 +63,35 @@ def test_calls_run_in_parallel_up_to_limit(provider, monkeypatch):
 
     assert asyncio.run(many()) == ["ok"] * 8
     assert peak[0] == 3
+
+
+def test_cancelled_request_keeps_slot_until_sync_invoke_finishes(monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+    from llm_service import provider
+    started,release = threading.Event(),threading.Event()
+    calls = []
+    def invoke(messages):
+        calls.append(messages)
+        started.set()
+        release.wait(timeout=2)
+        return SimpleNamespace(content='ok')
+    monkeypatch.setattr(provider,'_chat_model',lambda:SimpleNamespace(invoke=invoke))
+    monkeypatch.setattr(provider,'_slots',None)
+    monkeypatch.setenv('LLM_CONCURRENCY','1')
+    async def scenario():
+        first = asyncio.create_task(provider.complete('first'))
+        assert await asyncio.to_thread(started.wait,1)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        second = asyncio.create_task(provider.complete('second'))
+        try:
+            await asyncio.sleep(.05)
+            assert calls==['first']
+        finally:
+            release.set()
+        assert await second=='ok'
+        assert calls==['first','second']
+    asyncio.run(scenario())

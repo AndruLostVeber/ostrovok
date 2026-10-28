@@ -46,22 +46,23 @@ def migrate_app(path, connection):
         for row in old_sessions:
             statement = insert(m.sessions).values(id=row['id'], user_id=row.get('user_id'),
                 created_at=datetime.fromisoformat(row['created_at']), updated_at=datetime.fromisoformat(row['updated_at']))
-            connection.execute(statement.on_conflict_do_nothing(index_elements=['id']))
-            state = {**row['state'],'version':row['state'].get('version',0)}
-            connection.execute(insert(m.trip_states).values(session_id=row['id'],version=state['version'],state=state).on_conflict_do_nothing())
-            connection.execute(insert(m.trip_state_history).values(session_id=row['id'],version=state['version'],state=state,event={'kind':'legacy_import'}).on_conflict_do_nothing())
-            if row['cart']:
-                Store.save_cart(connection,{'id':row['id'],'cart':row['cart']})
-        for row in old_messages:
+            created = connection.execute(statement.on_conflict_do_nothing(index_elements=['id']).returning(m.sessions.c.id)).scalar_one_or_none()
+            if created is not None:
+                state = {**row['state'],'version':row['state'].get('version',0)}
+                connection.execute(insert(m.trip_states).values(session_id=row['id'],version=state['version'],state=state))
+                connection.execute(insert(m.trip_state_history).values(session_id=row['id'],version=state['version'],state=state,event={'kind':'legacy_import'}))
+                if row['cart']:
+                    Store.save_cart(connection,{'id':row['id'],'cart':row['cart']})
+        for row in sorted(old_messages,key=lambda item:item['seq']):
             verdict = input_verdict(row['text'])
             row['text'] = '[запрос отклонён]' if row['role']=='user' and verdict['verdict']=='block' else verdict['sanitized_text']
-            values = {key:row[key] for key in ['seq','id','session_id','role','text','blocks','trace']}
+            values = {key:row[key] for key in ['id','session_id','role','text','blocks','trace']}
+
             values['created_at'] = datetime.fromisoformat(row['created_at'])
             connection.execute(insert(m.messages).values(**values).on_conflict_do_nothing(index_elements=['id']))
         for row in old_orders:
             connection.execute(insert(m.orders).values(id=row['id'],session_id=row['session_id'],data=row['data'],
                 created_at=datetime.fromisoformat(row['created_at'])).on_conflict_do_nothing(index_elements=['id']))
-        connection.execute(text("SELECT setval(pg_get_serial_sequence('gateway.messages','seq'), greatest(coalesce((SELECT max(seq) FROM gateway.messages),1),1), EXISTS(SELECT FROM gateway.messages))"))
         counts = {'sessions':len(old_sessions),'messages':len(old_messages),'orders':len(old_orders)}
     return counts
 
