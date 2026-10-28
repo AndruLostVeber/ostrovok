@@ -1,5 +1,6 @@
 """Сверка чисел с фактами: прежнее поведение объяснений и ответов."""
 import re
+from itertools import chain
 from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 SMALL_NUMBERS = 12
@@ -21,7 +22,9 @@ def invented_numbers(text: str, allowed: set[str]) -> set[str]:
 # Публичные функции ниже сохраняют прежнюю числовую проверку агента и добавляют
 # проверку именно денежных утверждений: даты, рейсы и температуры — не цены.
 _AMOUNT = r'(?:[+\-−][ \u00a0\u202f]*)?\d(?:[\d.,_ \u00a0\u202f]*\d)?(?:[eE][+\-]?\d+)?'
-_MONEY = re.compile(r'(?<![\w.,+\-−])(' + _AMOUNT + r')\s*(?:₽|руб(?:\.|лей|ля|ль)?\b|RUB\b)', re.I)
+_MULTIPLIER = r'тыс\.?|тысяч[аиу]?|млн\.?|миллион(?:а|ов)?|[kкmм]'
+_MONEY = re.compile(r'(?<![\w.,+\-−])(' + _AMOUNT + r')\s*(' + _MULTIPLIER + r')?\s*(?:₽|руб(?:\.|лей|ля|ль)?\b|RUB\b)', re.I)
+_MONEY_PREFIX = re.compile(r'(?<!\w)(?:₽\s*|(?:руб\.?|RUB)\s+)(' + _AMOUNT + r')\s*(' + _MULTIPLIER + r')?(?!\w)', re.I)
 _URL = re.compile(r'https?://[^\s<>"\]\)]+', re.I)
 
 
@@ -74,9 +77,14 @@ def unsupported_money(text, facts):
     """Неподтверждённые суммы (допуск 1 ₽); неоднозначный токен всегда отклоняется."""
     allowed = money_values(facts)
     unsupported = []
-    for match in _MONEY.finditer(text):
+    for match in chain(_MONEY.finditer(text),_MONEY_PREFIX.finditer(text)):
         token = match.group(1)
         amount = _money_decimal(token)
+        if amount is not None and match.re is _MONEY_PREFIX and text[:match.start()].rstrip().endswith(('-', '−')):
+            amount = -amount
+        if amount is not None and match.group(2):
+            multiplier = match.group(2).casefold()
+            amount *= 1000 if multiplier.startswith(('тыс','k','к')) else 1000000
         if amount is None or not any(abs(amount-number) <= 1 for number in allowed):
             unsupported.append(token if amount is None else amount)
     return unsupported
