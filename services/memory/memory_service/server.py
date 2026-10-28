@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+from contextlib import asynccontextmanager
 import grpc
 from google.protobuf.json_format import MessageToDict
 from common.grpc import SCHEMA_VERSION, serve
@@ -9,6 +10,7 @@ from common.generated import memory_pb2 as pb, memory_pb2_grpc as rpc
 from memory_service.repository import Repository
 from memory_service.stm import STM
 from memory_service.compact import summarize
+from memory_service.fence import WriteFence
 
 
 def envelope(request):
@@ -30,6 +32,8 @@ class Service(rpc.MemoryServicer):
         self.stm = stm or STM()
         self._worker = None
         self._compactors = {}
+        self._jobs = {}
+        self._gates = {}
         self.compact_timeout = max(.1, min(10, float(os.getenv('MEMORY_COMPACT_TIMEOUT_S', '3'))))
 
     async def start(self):
@@ -43,8 +47,52 @@ class Service(rpc.MemoryServicer):
         await asyncio.gather(*tasks, return_exceptions=True)
         self._worker = None
         self._compactors.clear()
+        for fence in self._jobs.values():
+            fence.cancel()
+        if self._jobs:
+            await asyncio.shield(asyncio.gather(*list(self._jobs), return_exceptions=True))
         await asyncio.to_thread(self.stm.close)
         await asyncio.to_thread(self.repository.close)
+
+    @asynccontextmanager
+    async def _gate(self, uid, sid=''):
+        key = 'user:'+uid if uid else 'session:'+sid
+        entry = self._gates.setdefault(key, [asyncio.Lock(), 0])
+        entry[1] += 1
+        try:
+            async with entry[0]:
+                yield
+        finally:
+            entry[1] -= 1
+            if entry[1] == 0:
+                self._gates.pop(key, None)
+
+    async def _mutation(self, method, *args, context=None, uid='', sid='', lookup_owner=False):
+        fence = WriteFence(context)
+        async def operation():
+            owner = uid
+            if lookup_owner:
+                exists, owner = await asyncio.to_thread(self.repository.session_owner, sid)
+                fence.check()
+                if not exists:
+                    return None
+            async with self._gate(owner, sid):
+                fence.check()
+                return await asyncio.to_thread(method, *args, fence=fence)
+        # Gate принадлежит job, а не RPC: отмена RPC не освобождает gate до
+        # завершения настоящего SQL worker, даже если он ещё ждёт пул/lock.
+        job = asyncio.create_task(operation())
+        self._jobs[job] = fence
+        def finished(task):
+            self._jobs.pop(task, None)
+            if not task.cancelled():
+                task.exception()  # Забираем ошибку и у завершившегося после отмены RPC job.
+        job.add_done_callback(finished)
+        try:
+            return await asyncio.shield(job)
+        except asyncio.CancelledError:
+            fence.cancel()
+            raise
 
     async def _deliver(self, event_id):
         try:
@@ -95,9 +143,9 @@ class Service(rpc.MemoryServicer):
 
     async def Context(self, request, context):
         try:
-            expected = await asyncio.to_thread(self.repository.session_generation, request.session_id)
+            expected, pending = await asyncio.to_thread(self.repository.context_state, request.session_id)
             summary, story, generation = await asyncio.to_thread(self.stm.context, request.session_id)
-            if expected is None or generation != str(expected):
+            if expected is None or pending or generation != str(expected):
                 return pb.ContextResponse(stale=True)
             return pb.ContextResponse(summary=summary, story=[pb.StoryMessage(**message) for message in story], stale=False)
         except Exception:
@@ -139,7 +187,7 @@ class Service(rpc.MemoryServicer):
             payload = envelope(request)
             if not request.session_id or not request.message_id or len(request.text) > 20000:
                 raise ValueError('append_fields')
-            await asyncio.to_thread(self.repository.append, payload)
+            await self._mutation(self.repository.append, payload, context=context, uid=request.user_id, sid=request.session_id)
         except ValueError:
             return await self._invalid(context)
         except Exception:
@@ -153,7 +201,7 @@ class Service(rpc.MemoryServicer):
             if not request.event_id:
                 raise ValueError('event_id')
             payload_object(request.payload_json)
-            await asyncio.to_thread(self.repository.remember, payload)
+            await self._mutation(self.repository.remember, payload, context=context, uid=request.user_id, sid=request.session_id)
         except (ValueError, json.JSONDecodeError):
             return await self._invalid(context)
         except Exception:
@@ -162,7 +210,7 @@ class Service(rpc.MemoryServicer):
 
     async def Forget(self, request, context):
         try:
-            await asyncio.to_thread(self.repository.forget, request.user_id, self.stm)
+            await self._mutation(self.repository.forget, request.user_id, self.stm, context=context, uid=request.user_id)
             return pb.Ack(ok=True)
         except Exception:
             # Удаление требует обоих хранилищ; при отказе Redis успех не подтверждается.
@@ -172,10 +220,11 @@ class Service(rpc.MemoryServicer):
         if not request.session_id:
             return await self._invalid(context)
         try:
-            event_id = await asyncio.to_thread(self.repository.reset, request.session_id)
+            event_id = await self._mutation(self.repository.reset, request.session_id, context=context, sid=request.session_id, lookup_owner=True)
         except Exception:
             return await self._unavailable(context)
-        await self._deliver(event_id)
+        if event_id is not None:
+            await self._deliver(event_id)
         return pb.Ack(ok=True)
 
 

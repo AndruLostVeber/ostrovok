@@ -22,7 +22,7 @@ def disabled_llm(request, context):
 
 def append(sid, i, uid='u-memory'):
     return pb.AppendRequest(session_id=sid, user_id=uid, message_id=f'{sid}-m-{i}', role='user',
-        text=f'Пожелание {i}: тихий отель у моря', at=f'2026-10-29T12:00:{i:02d}Z', schema_version='1')
+        text=f'Пожелание {i}: тихий отель у моря', at=f'2026-10-29T12:{i//60:02d}:{i%60:02d}Z', schema_version='1')
 
 
 def remember(sid, event, uid='u-memory', kind='edited', **body):
@@ -253,7 +253,6 @@ def test_committed_parallel_append_remember_and_forget(stm, monkeypatch):
         try:
             replies = await asyncio.gather(*(service.Append(append(sid, i % 15, uid), None) for i in range(45)))
             assert all(reply.ok for reply in replies)
-            await service.maintenance_once()
             value = await service.Context(pb.ContextRequest(session_id=sid), None)
             assert len(value.story) == 10 and len({m.message_id for m in value.story}) == 10
             request = remember(sid, 'commit-event-'+uuid.uuid4().hex, uid=uid, kind='chose', action='checkout', brief={'origin_city':'Москва','adults':2,'nights':7,'budget_rub':150000})
@@ -285,5 +284,44 @@ def test_similar_trips_ranks_real_pgvector_results_and_honors_k(stm):
             one = json.loads((await service.SimilarTrips(pb.SimilarRequest(user_id='u-memory',brief_json=json.dumps(exact),k=1), None)).trips_json)
             assert one == result[:1]
         finally:
+            await service.close()
+    asyncio.run(scenario())
+
+
+def test_healthy_append_delivers_older_durable_prefix_without_background_worker(stm):
+    async def scenario():
+        unavailable = STM('redis://127.0.0.1:1/15', prefix=stm.prefix)
+        service = Service(stm=unavailable)
+        try:
+            for i in range(15):
+                assert (await service.Append(append('prefix', i), None)).ok
+            service.stm = stm
+            assert (await service.Append(append('prefix', 15), None)).ok
+            value = await service.Context(pb.ContextRequest(session_id='prefix'), None)
+            assert not value.stale and len(value.story) == 10
+            assert [m.message_id for m in value.story] == [f'prefix-m-{i}' for i in range(6,16)]
+        finally:
+            unavailable.close()
+            await service.close()
+    asyncio.run(scenario())
+
+
+def test_context_is_stale_while_durable_prefix_exceeds_foreground_batch(stm):
+    async def scenario():
+        unavailable = STM('redis://127.0.0.1:1/15', prefix=stm.prefix)
+        service = Service(stm=unavailable)
+        try:
+            for i in range(101):
+                await service.Append(append('large-prefix', i), None)
+            service.stm = stm
+            await service.Append(append('large-prefix', 101), None)
+            value = await service.Context(pb.ContextRequest(session_id='large-prefix'), None)
+            assert value.stale and not value.story and not value.summary
+            await service.maintenance_once()
+            value = await service.Context(pb.ContextRequest(session_id='large-prefix'), None)
+            assert not value.stale and len(value.story) == 10
+            assert [m.message_id for m in value.story] == [f'large-prefix-m-{i}' for i in range(92,102)]
+        finally:
+            unavailable.close()
             await service.close()
     asyncio.run(scenario())
