@@ -94,7 +94,7 @@ def main():
     parser.add_argument('--rpc-target', help='Существующий сервер; по умолчанию локальный gRPC с тем же Service')
     parser.add_argument('--require-targets', action='store_true')
     args = parser.parse_args()
-    # Latency target explicitly excludes L3. Existing --rpc-target must also have it off.
+    # Барьер задержки исключает L3; у внешнего --rpc-target он тоже должен быть выключен.
     if not args.rpc_target:
         os.environ['GUARDS_LLM'] = 'off'
         async def local():

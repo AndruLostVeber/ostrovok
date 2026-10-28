@@ -150,7 +150,7 @@ def main():
     destination = args.destination.resolve()
     repository = Path(__file__).resolve().parents[3]
     if destination.is_relative_to(repository):
-        raise SystemExit('Weights must remain outside the repository')
+        raise SystemExit('Веса должны храниться вне репозитория')
     destination.mkdir(parents=True, exist_ok=True)
     download(destination)
     export_injection(destination)

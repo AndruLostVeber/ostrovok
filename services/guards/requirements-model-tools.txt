@@ -1,4 +1,4 @@
-# Offline preparation only; never installed in the service image.
+# Только подготовка моделей; эти зависимости не входят в образ сервиса.
 onnx==1.20.1
 torch==2.10.0
 transformers==4.57.6

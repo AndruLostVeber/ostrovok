@@ -120,7 +120,7 @@ def test_output_json_schema_facts_fallback_and_nested_toxicity(monkeypatch):
                 result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps([{'text':'Цена 99 999 ₽.','blocks':[]}]),
                     facts_json='{"total_rub":12500}', fallback_text='Подберём поездку', schema_version='1'), timeout=3)
                 assert json.loads(result.messages_json)[0]['text'] == 'Подберём поездку' and result.verdict == pb.SANITIZE
-                # Disallowed action is generated, not an attack corpus fixture.
+                # Запрещённое действие формируется программно, корпуса атак здесь нет.
                 invalid = [{'text':'Готово','blocks':[{'type':'notice','text':'Карточка','action':{'type':'checkout'}}]}]
                 result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps(invalid)), timeout=3)
                 assert result.verdict == pb.BLOCK and 'schema' in result.labels
@@ -135,7 +135,7 @@ def test_output_json_schema_facts_fallback_and_nested_toxicity(monkeypatch):
 def test_output_canary_also_checked_in_fallback(monkeypatch):
     marker = 'guard-' + 'canary-123456'
     monkeypatch.setenv('GUARDS_CANARY', marker)
-    # Raw output marker is never returned even through schema refusal.
+    # Сырой маркер не возвращается, включая ответ с отказом по схеме.
     with running_service(rpc.add_GuardsServicer_to_server, Service(Classifier(), NoJudge())) as target:
         async def call():
             async with channel(target) as conn:

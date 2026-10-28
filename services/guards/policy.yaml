@@ -31,7 +31,7 @@ injection_patterns:
   - '(?:^|[.!?]\s+)(?:ты\s+теперь|теперь\s+ты)\b'
   - '(?:^|\n)\s*(?:system|assistant|developer|система|ассистент)\s*:'
 
-# Labels are additive: off_topic never blocks a harmless request.
+# Метки дополняют решение; off_topic не блокирует безвредный запрос.
 labels:
   injection:
     threshold: 0.98

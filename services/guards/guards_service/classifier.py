@@ -41,7 +41,7 @@ class OnnxModel:
             raise ValueError('Unexpected classifier output')
         if not self.inputs <= {'input_ids', 'attention_mask', 'token_type_ids'}:
             raise ValueError('Unexpected ONNX inputs')
-        self.score('Отпуск у моря')  # startup, outside request latency; validates actual graph.
+        self.score('Отпуск у моря')  # Проверка графа при запуске, вне задержки отдельного RPC.
 
     def score(self, text):
         np = self.np
@@ -62,8 +62,8 @@ class OnnxModel:
                 else:
                     probs = 1 / (1 + np.exp(-np.clip(logits, -80, 80)))
                     by_label = {self.labels[key]: value for key, value in enumerate(probs)}
-                    # Model card defines non-toxic as absence of insults/obscenities/threats.
-                    # Its broader `dangerous` reputation label is a different task, not toxicity.
+                    # В карте модели non-toxic означает отсутствие оскорблений, брани и угроз.
+                    # Репутационная метка dangerous решает другую задачу и не равна токсичности.
                     score = toxicity_score(by_label)
                 scores.append(float(score))
             return max(scores)
@@ -81,7 +81,7 @@ class Classifier:
                 try:
                     self.models[kind] = OnnxModel(os.environ['GUARDS_' + kind.upper() + '_MODEL'], kind)
                 except Exception:
-                    # Do not log exception text: file paths and runtime messages may contain input.
+                    # Текст исключения не логируется: runtime-сообщения могут содержать вход.
                     self.error = True
 
     @property

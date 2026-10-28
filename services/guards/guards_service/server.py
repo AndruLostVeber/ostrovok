@@ -1,4 +1,4 @@
-"""Stateless L1/L2/L3 guards; RPC trace contains decisions, never user content."""
+"""Гварды L1/L2/L3 без состояния; RPC-журнал содержит решения без текста пользователя."""
 import asyncio
 import json
 import logging
@@ -45,7 +45,7 @@ class Service(rpc.GuardsServicer):
             return result
         cfg = policy()
         thresholds = {label: self._threshold(label, text) for label in cfg['labels']}
-        # One CPU request at a time; queue is bounded by RPC's deadline.
+        # Один CPU-запрос одновременно; ожидание очереди ограничено дедлайном RPC.
         if self.capacity is None:
             self.capacity = asyncio.Semaphore(1)
         try:
@@ -54,7 +54,7 @@ class Service(rpc.GuardsServicer):
             scores, degraded = {}, True
         else:
             worker = asyncio.create_task(asyncio.to_thread(self.classifier.score, text, output=output))
-            # A cancelled RPC cannot release capacity while its native inference still runs.
+            # Отмена RPC не освобождает слот, пока его native-вычисление не завершено.
             worker.add_done_callback(lambda _: self.capacity.release())
             try:
                 scores, degraded = await asyncio.wait_for(asyncio.shield(worker), timeout=timeout(2))
