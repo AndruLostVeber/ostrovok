@@ -45,16 +45,30 @@
     "destination_scope": null,
     "transport": "included",
     "assumptions": [
-     "adults",
      "budget_rub",
      "date_from",
      "max_travel_hours",
+     "min_air_c",
+     "min_sea_c",
      "weights"
     ],
     "missing": [
      "nights"
     ],
-    "sources": {},
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred",
+     "origin_city": "user"
+    },
     "asked": [],
     "visas": [],
     "transport_mode": "any",
@@ -69,7 +83,33 @@
    ],
    "order_id": null,
    "auto_pick": null,
-   "summary": {}
+   "summary": {
+    "transport": "any",
+    "place": "beach",
+    "date_from": "2026-11-14",
+    "date_to": null,
+    "nights": null,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "budget_rub": 170000,
+    "visas": [],
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred",
+     "origin_city": "user"
+    }
+   }
   },
   "history": [
    {
@@ -78,7 +118,7 @@
    },
    {
     "role": "user",
-    "text": "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет"
+    "text": "Хочу к тёплому морю в ноябре, недорого, двое взрослых с ребёнком 5 лет"
    },
    {
     "role": "agent",
@@ -125,15 +165,32 @@
     "destination_scope": null,
     "transport": "included",
     "assumptions": [
-     "adults",
      "budget_rub",
      "date_from",
      "max_travel_hours",
+     "min_air_c",
+     "min_sea_c",
      "weights"
     ],
     "missing": [],
-    "sources": {},
-    "asked": [],
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred",
+     "origin_city": "user",
+     "nights": "user"
+    },
+    "asked": [
+     "visa"
+    ],
     "visas": [],
     "transport_mode": "any",
     "kids_unknown": 0,
@@ -153,10 +210,10 @@
      "warnings": [],
      "climate": {
       "month": 11,
-      "air_max_c": 29.6,
       "sea_c": 27.1,
-      "rainy_days": 0.0,
-      "source": "open-meteo archive+marine 2023-2025"
+      "source": "open-meteo archive+marine 2023-2025",
+      "air_max_c": 29.6,
+      "rainy_days": 0.0
      },
      "travel": {
       "mode": "flight",
@@ -165,9 +222,9 @@
      },
      "price_from_rub": 145206,
      "visa": {
+      "note": "Виза по прилёту",
       "regime": "on_arrival",
-      "max_days": 30,
-      "note": "Виза по прилёту"
+      "max_days": 30
      },
      "tags": [
       "beach",
@@ -189,10 +246,10 @@
      "warnings": [],
      "climate": {
       "month": 11,
-      "air_max_c": 27.2,
       "sea_c": 25.7,
-      "rainy_days": 0.0,
-      "source": "open-meteo archive+marine 2023-2025"
+      "source": "open-meteo archive+marine 2023-2025",
+      "air_max_c": 27.2,
+      "rainy_days": 0.0
      },
      "travel": {
       "mode": "flight",
@@ -201,9 +258,9 @@
      },
      "price_from_rub": 144942,
      "visa": {
+      "note": "Виза по прилёту",
       "regime": "on_arrival",
-      "max_days": 30,
-      "note": "Виза по прилёту"
+      "max_days": 30
      },
      "tags": [
       "beach",
@@ -227,10 +284,10 @@
      ],
      "climate": {
       "month": 11,
-      "air_max_c": 31.1,
       "sea_c": 28.6,
-      "rainy_days": 0.7,
-      "source": "open-meteo archive+marine 2023-2025"
+      "source": "open-meteo archive+marine 2023-2025",
+      "air_max_c": 31.1,
+      "rainy_days": 0.7
      },
      "travel": {
       "mode": "flight",
@@ -239,9 +296,9 @@
      },
      "price_from_rub": 203791,
      "visa": {
+      "note": "Без визы до 90 дней",
       "regime": "free",
-      "max_days": 90,
-      "note": "Без визы до 90 дней"
+      "max_days": 90
      },
      "tags": [
       "beach",
@@ -253,10 +310,39 @@
    ],
    "bundles": [],
    "selected_bundle_id": null,
-   "pending_questions": [],
+   "pending_questions": [
+    "q_visa"
+   ],
    "order_id": null,
    "auto_pick": null,
-   "summary": {}
+   "summary": {
+    "transport": "any",
+    "place": "beach",
+    "date_from": "2026-11-14",
+    "date_to": "2026-11-21",
+    "nights": 7,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "budget_rub": 170000,
+    "visas": [],
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred",
+     "origin_city": "user",
+     "nights": "user"
+    }
+   }
   },
   "messages": [
    {
@@ -268,42 +354,50 @@
        {
         "slot": "trip_type",
         "label": "Пляж: вода от 24°, воздух от 25°",
-        "assumed": false
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "month",
         "label": "Ноябрь",
-        "assumed": false
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "date_from",
         "label": "Вылет 14.11",
-        "assumed": true
+        "assumed": true,
+        "source": "default"
        },
        {
         "slot": "origin_city",
         "label": "Из: Москва",
-        "assumed": false
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "nights",
         "label": "7 ночей",
-        "assumed": false
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "travellers",
         "label": "2 взр. + дети: 5 лет",
-        "assumed": true
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "budget_rub",
         "label": "До 170 000 ₽",
-        "assumed": true
+        "assumed": true,
+        "source": "default"
        },
        {
         "slot": "max_travel_hours",
         "label": "Дорога до 8 ч",
-        "assumed": true
+        "assumed": true,
+        "source": "inferred"
        }
       ]
      },
@@ -323,10 +417,10 @@
         "warnings": [],
         "climate": {
          "month": 11,
-         "air_max_c": 29.6,
          "sea_c": 27.1,
-         "rainy_days": 0.0,
-         "source": "open-meteo archive+marine 2023-2025"
+         "source": "open-meteo archive+marine 2023-2025",
+         "air_max_c": 29.6,
+         "rainy_days": 0.0
         },
         "travel": {
          "mode": "flight",
@@ -335,9 +429,9 @@
         },
         "price_from_rub": 145206,
         "visa": {
+         "note": "Виза по прилёту",
          "regime": "on_arrival",
-         "max_days": 30,
-         "note": "Виза по прилёту"
+         "max_days": 30
         },
         "tags": [
          "beach",
@@ -359,10 +453,10 @@
         "warnings": [],
         "climate": {
          "month": 11,
-         "air_max_c": 27.2,
          "sea_c": 25.7,
-         "rainy_days": 0.0,
-         "source": "open-meteo archive+marine 2023-2025"
+         "source": "open-meteo archive+marine 2023-2025",
+         "air_max_c": 27.2,
+         "rainy_days": 0.0
         },
         "travel": {
          "mode": "flight",
@@ -371,9 +465,9 @@
         },
         "price_from_rub": 144942,
         "visa": {
+         "note": "Виза по прилёту",
          "regime": "on_arrival",
-         "max_days": 30,
-         "note": "Виза по прилёту"
+         "max_days": 30
         },
         "tags": [
          "beach",
@@ -397,10 +491,10 @@
         ],
         "climate": {
          "month": 11,
-         "air_max_c": 31.1,
          "sea_c": 28.6,
-         "rainy_days": 0.7,
-         "source": "open-meteo archive+marine 2023-2025"
+         "source": "open-meteo archive+marine 2023-2025",
+         "air_max_c": 31.1,
+         "rainy_days": 0.7
         },
         "travel": {
          "mode": "flight",
@@ -409,9 +503,9 @@
         },
         "price_from_rub": 203791,
         "visa": {
+         "note": "Без визы до 90 дней",
          "regime": "free",
-         "max_days": 90,
-         "note": "Без визы до 90 дней"
+         "max_days": 90
         },
         "tags": [
          "beach",
@@ -498,6 +592,38 @@
         "reason": "дорога 9.0 ч — дольше 8.0 ч"
        }
       ]
+     },
+     {
+      "type": "question_card",
+      "question_id": "q_visa",
+      "slot": "visa",
+      "title": "Есть виза?",
+      "question": "Рассмотреть страны с визой или только без визы? Можно пропустить",
+      "mode": "single",
+      "required": false,
+      "allow_free_text": true,
+      "options": [
+       {
+        "id": "any",
+        "label": "Рассмотреть все"
+       },
+       {
+        "id": "free",
+        "label": "Только без визы"
+       },
+       {
+        "id": "schengen",
+        "label": "Есть шенген"
+       },
+       {
+        "id": "us",
+        "label": "Есть виза США"
+       },
+       {
+        "id": "uk",
+        "label": "Есть виза Великобритании"
+       }
+      ]
      }
     ],
     "fallback_text": null
@@ -522,7 +648,7 @@
     "tool": "search_destinations",
     "summary": "направления на ноябре",
     "status": "ok",
-    "duration_ms": 42,
+    "duration_ms": 23,
     "model": null,
     "tokens_in": 0,
     "tokens_out": 0,
@@ -530,10 +656,10 @@
     "attempts": 1,
     "sources_used": [
      {
-      "source": "synthetic",
+      "source": "seed",
       "live": false,
       "stale": false,
-      "fetched_at": "2026-10-28T20:21:31.420460+00:00"
+      "fetched_at": "2026-10-28T23:17:08.556952+00:00"
      }
     ]
    },
@@ -542,7 +668,7 @@
     "tool": null,
     "summary": "подходит 4, исключено 0, пожелания: нет",
     "status": "ok",
-    "duration_ms": 43,
+    "duration_ms": 23,
     "model": null,
     "tokens_in": 0,
     "tokens_out": 0,

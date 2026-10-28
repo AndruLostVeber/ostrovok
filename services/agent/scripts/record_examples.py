@@ -33,6 +33,7 @@ def post(target: str, body: dict) -> dict:
                 "bundles": [body["bundle"]]}), schema_version=SCHEMA_VERSION), timeout=25)
             return {"ok": result.ok, "checks": json.loads(result.checks_json)}
         events = client.TurnStream(pb.TurnRequest(session_id=body["session_id"],
+            user_id="u_example", state_version=body["state"].get("version", 0),
             state_json=json.dumps(body["state"]), event_json=json.dumps(body["event"]),
             context_json=json.dumps({"history": body["history"]}), schema_version=SCHEMA_VERSION), timeout=25)
         for event in events:
@@ -66,7 +67,7 @@ def main() -> None:
         return response
 
     step("turn_start", {"kind": "start"})
-    step("turn_clarify", {"kind": "message", "text": "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет"})
+    step("turn_clarify", {"kind": "message", "text": "Хочу к тёплому морю в ноябре, недорого, двое взрослых с ребёнком 5 лет"})
     step("turn_answer_origin", {"kind": "action", "action": {"type": "answer_question", "question_id": "q_origin",
                                                              "option_ids": ["MOW"]}})
     resp = step("turn_destinations", {"kind": "action", "action": {"type": "answer_question",

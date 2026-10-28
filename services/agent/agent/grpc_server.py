@@ -1,7 +1,6 @@
 """Поток хода агента: шаги публикуются сразу, итог — ровно один."""
 import asyncio
 import json
-import os
 import grpc
 from jsonschema.exceptions import ValidationError as SchemaError
 from common.grpc import SCHEMA_VERSION, serve, session_id, user_id
@@ -78,12 +77,7 @@ class Service(rpc.AgentServicer):
 
 
 async def main():
-    grpc_server = serve(rpc.add_AgentServicer_to_server, Service(), 50051)
-    if os.getenv("TRANSPORT", "grpc") == "http":
-        import uvicorn
-        await asyncio.gather(grpc_server, uvicorn.Server(uvicorn.Config("agent.main:app", host="0.0.0.0", port=8001)).serve())
-    else:
-        await grpc_server
+    await serve(rpc.add_AgentServicer_to_server, Service(), 50051)
 
 
 if __name__ == "__main__":

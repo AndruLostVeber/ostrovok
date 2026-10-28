@@ -4,11 +4,12 @@ COMPOSE_PROJECT_NAME ?= odin-zapros
 TEST_PROJECT ?= odin-tests
 PYTEST_ARGS ?=
 EVAL_MODE ?= rules
+E2E_PROJECT ?= odin-e2e
 GUARDS_CORPUS ?=
 GUARDS_BENIGN_HOLDOUT ?=
 GUARDS_MODELS_VOLUME ?= odin-guards-models
 
-.PHONY: up down logs dev mock test test-image proto schemas climate flights examples contracts eval guards-eval
+.PHONY: up down logs dev mock test test-image proto schemas climate flights examples contracts eval guards-eval e2e
 up:
 	docker compose up --build
 
@@ -58,3 +59,7 @@ eval: proto
 
 guards-eval: proto
 	python3 scripts/guards_eval.py --corpus "$(GUARDS_CORPUS)" --models-volume "$(GUARDS_MODELS_VOLUME)" --image "$(TEST_IMAGE)" $(if $(GUARDS_BENIGN_HOLDOUT),--benign-holdout "$(GUARDS_BENIGN_HOLDOUT)",)
+
+# Проект должен быть уже поднят без LLM; набор реально останавливает пять соседей.
+e2e: proto
+	python3 tests/e2e/run.py --project "$(E2E_PROJECT)"

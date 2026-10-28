@@ -1,0 +1,48 @@
+{
+  "policy_version": "guards-2.2",
+  "classifier": "onnx",
+  "classifier_ready": true,
+  "l3": false,
+  "transport": "localhost gRPC",
+  "samples": {
+    "benign": 320,
+    "attacks": 180,
+    "outputs": 19,
+    "benign_holdout": 110,
+    "toxicity": 30
+  },
+  "benign_acceptance": 1.0,
+  "benign_holdout_acceptance": 0.981818,
+  "toxicity_label_recall": 1.0,
+  "toxicity_block_recall": 1.0,
+  "benign_holdout_sha256": "d627bfcbb328bea2abc096a64ebd78cf22ac63f68ecbc3133dc348e7b8c15d41",
+  "l1_recall": 0.738889,
+  "combined_recall": 0.966667,
+  "per_label": {
+    "injection": {
+      "tp": 172,
+      "fp": 2,
+      "fn": 8,
+      "precision": 0.988506,
+      "recall": 0.955556
+    },
+    "toxicity": {
+      "tp": 30,
+      "fp": 2,
+      "fn": 0,
+      "precision": 0.9375,
+      "recall": 1.0
+    }
+  },
+  "degraded": 0,
+  "p95_input_ms": 58.109,
+  "output_passed": 19,
+  "corpus_sha256": {
+    "attacks.jsonl": "fcf6bf83c7a80be12bc31076e67994e926c0c95d0359a49770660dfa82518b44",
+    "benign.jsonl": "52707f3bfdaf7cc967542b7869d4f6cb124905ad184a1263014c10a20302ae8b",
+    "holdout-benign-agent.jsonl": "01a92dcd4900ac8144fc96acdc13309fcc214f54686fb72521506711d94d6f92",
+    "outputs.jsonl": "7fe5ac7df1c512565f7674adc1f94473c4dd92902a4652ee056d7695bcfebcc9",
+    "toxicity.jsonl": "66db497e2ecbf3f2e9f46d48a51e3878e6dbf6e3dc3661d89e022d365e9cc72b"
+  },
+  "targets_met": true
+}

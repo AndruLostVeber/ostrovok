@@ -1,20 +1,16 @@
-"""HTTP-обёртка агента. Контракт — api/agent.yaml."""
+"""Вычисление хода агента без хранения; вызывается gRPC-сервером и eval."""
 
 import logging
 
-from fastapi import FastAPI
-
-from agent import checks, llm, prompts, hints
+from agent import llm, prompts, hints
 from common.grpc import session_id
 from agent.summary import trip_summary
 from agent.graph import _merge
 from agent.schemas import TripBrief
 from agent.graph import GRAPH
-from agent.schemas import (AgentTurnRequest, AgentTurnResponse, LlmStatus, TripState, ValidateRequest,
-                           ValidateResponse)
+from agent.schemas import AgentTurnRequest, AgentTurnResponse, TripState
 
 log = logging.getLogger("agent")
-app = FastAPI(title="agent-transition", version="0.2.0")
 
 
 class TraceBuffer(list):
@@ -27,11 +23,6 @@ class TraceBuffer(list):
         super().append(value)
         if self.callback:
             self.callback(value)
-
-
-@app.get("/health")
-def health() -> dict:
-    return {"status": "ok"}
 
 
 async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
@@ -72,22 +63,3 @@ async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
     result["state"]["summary"] = trip_summary(result["state"])
     return AgentTurnResponse(messages=result["messages"], state=TripState.model_validate(result["state"]),
                              trace=result["trace"], llm_mode=llm.mode())
-
-
-@app.post("/agent/validate", response_model=ValidateResponse)
-def validate(req: ValidateRequest) -> ValidateResponse:
-    result = checks.check_bundle(req.bundle.get("items", []), bool(req.brief.children_ages))
-    return ValidateResponse(ok=not any(c["status"] == "fail" for c in result), checks=result)
-
-
-@app.get("/agent/llm/status", response_model=LlmStatus)
-async def llm_status() -> LlmStatus:
-    return LlmStatus(**await llm.status())
-
-
-
-
-@app.post("/agent/turn", response_model=AgentTurnResponse)
-async def http_turn(req: AgentTurnRequest):
-    await llm.status()
-    return await turn(req)
