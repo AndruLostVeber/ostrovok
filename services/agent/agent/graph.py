@@ -3,6 +3,7 @@
 Ход: apply_event → (greet | clarify | destinations | options | picked | unclear) → END.
 """
 
+import re
 import time
 from datetime import date, datetime, time as dtime, timedelta
 from itertools import product
@@ -118,6 +119,32 @@ def _question_patch(slot: str, res) -> dict:
     if slot == "month" and res.patch.get("date_from"):
         return {"month": int(res.patch["date_from"][5:7])}
     return {slot: res.patch[slot]} if slot in res.patch else {}
+
+
+def _children_answer(brief: dict, patch: dict, text: str) -> dict:
+    """Частичный ответ про возраст не меняет уже названное число детей.
+
+    Во время уточнения возрастов «ребёнку 5 лет» — один ответ из нескольких,
+    а kids_unknown=0 от локального разбора этой фразы не описывает всю семью.
+    Полный список либо явная поправка состава заменяют прежние значения.
+    """
+    if not patch:
+        return patch
+    ages = patch.get("children_ages") or []
+    known = brief.get("children_ages") or []
+    unknown = brief.get("kids_unknown", 0)
+    total = len(known) + unknown
+    folded = text.lower().replace("ё", "е")
+    corrected = bool(re.search(r"поправ|исправ|на\s+самом\s+деле|вместо|только\s+(?:один|одна|одного|\d+)\s+реб|"
+                               r"без\s+дет|детей\s+нет|нет\s+детей|только\s+взросл", folded))
+    declared_count = bool(re.search(r"\b(?:один|одна|одного|два|двое|двух|двумя|три|трое|трех|тремя|"
+                                    r"четыре|четверо|четырех|четырьмя|\d+)\s+(?:дет|реб)", folded))
+    if not unknown or corrected or ages and (len(ages) >= total or declared_count):
+        return patch
+    if ages:
+        return {"children_ages": [*known, *ages], "kids_unknown": max(0, unknown - len(ages))}
+    # Повторное указание числа детей без возраста также не стирает известные возраста.
+    return {"children_ages": list(known), "kids_unknown": max(unknown, patch.get("kids_unknown", 0) - len(known))}
 
 
 CHEAPER_K = 0.85  # «подешевле» — потолок на 15 % ниже оптимального варианта на экране (или бюджета)
@@ -259,10 +286,11 @@ async def apply_event(gs: GraphState) -> GraphState:
                     if number := rules._num(text.lower().strip()):
                         patch = {slot: number}
                 if slot == "children_ages" and not patch.get("children_ages"):
-                    import re
                     ages = [int(v) for v in re.findall(r"\b\d{1,2}\b", text) if int(v) < 18]
                     if ages:
                         patch = {"children_ages": ages, "kids_unknown": max(0, brief.get("kids_unknown", 0) - len(ages))}
+                if slot == "children_ages":
+                    patch = _children_answer(brief, patch, text)
             if slot and skipped:
                 value = DEFAULTS[slot]
                 patch = ({"trip_type": value} if slot == "where" else {"visa_free_only": value} if slot == "visa"

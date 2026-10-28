@@ -42,5 +42,5 @@ async def complete(messages, *, task="parse", json_schema="", max_tokens=2000, p
             prompt_version=prompt_version, temperature=temperature, session_id=session_id.get(), user_id=user_id.get(),
             schema_version=SCHEMA_VERSION), timeout=timeout(min(8,timeout()*.6)), metadata=metadata())
     _completion.set({"model": result.model or None, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out,
-                     "cached": result.cached, "attempts": result.attempts or 1})
+                     "cached": result.cached, "attempts": result.attempts})
     return result.text

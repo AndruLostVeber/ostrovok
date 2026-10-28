@@ -337,3 +337,50 @@ def test_eval_persona_skips_optional_unknown_budget():
     assert module.answer_for(card, {}) == {"type": "skip_question", "question_id": "q_budget"}
     assert module.answer_for(card, {"budget_rub": 200000})["option_ids"] == ["200000"]
     assert module.answer_for(graph._question("adults"), {})["option_ids"] == ["1"]
+
+
+@pytest.mark.parametrize("answers", [("5", "8"), ("ребёнку 5 лет", "ребёнку 8 лет")])
+def test_partial_children_answers_accumulate_and_price_both(monkeypatch, answers):
+    original = graph.Tools.call
+    requests = []
+    async def call(self, node, name, summary, **args):
+        requests.append((name, copy.deepcopy(args)))
+        return await original(self, node, name, summary, **args)
+    monkeypatch.setattr(graph.Tools, "call", call)
+    result = chat("к морю в ноябре из Москвы на неделю вдвоём, с двумя детьми")
+    for index, text in enumerate(answers):
+        result = chat(state=result["state"], action={"type": "answer_question", "question_id": "q_children", "free_text": text})
+        brief = result["state"]["brief"]
+        assert brief["children_ages"] == ([5] if index == 0 else [5, 8])
+        assert brief["kids_unknown"] == 1 - index
+        if index == 0:
+            assert result["state"]["stage"] == "brief"
+            assert "q_children" in [q["question_id"] for q in questions(result)]
+            assert not requests, "поиск не начинается до уточнения возраста обоих детей"
+    assert result["state"]["stage"] == "destinations"
+    assert next(args for name,args in requests if name == "search_destinations")["children"] == 2
+    result = chat(state=result["state"], action={"type": "select_destination", "destination_id": "HRG"})
+    brief = result["state"]["brief"]
+    assert result["state"]["stage"] == "options"
+    assert all(args["children"] == 2 for name,args in requests if name == "search_transport")
+    assert all(args["children_ages"] == [5, 8] for name,args in requests if name == "search_hotels")
+    both = catalog.search_transport("MOW", "HRG", brief["date_from"], brief["nights"], brief["adults"], 2)
+    one = catalog.search_transport("MOW", "HRG", brief["date_from"], brief["nights"], brief["adults"], 1)
+    both_prices = {seg["id"]: seg["price_rub"] for legs in both.values() for seg in legs}
+    one_prices = {seg["id"]: seg["price_rub"] for legs in one.values() for seg in legs}
+    for bundle in result["state"]["bundles"]:
+        for item in bundle["items"]:
+            if item["kind"] in ("outbound", "return"):
+                assert item["price_rub"] == both_prices[item["ref_id"]]
+                assert item["price_rub"] > one_prices[item["ref_id"]]
+
+
+@pytest.mark.parametrize("correction,expected", [("5 и 8 лет", [5, 8]),
+    ("поправка: только один ребёнок 8 лет", [8]), ("один ребёнок 8 лет", [8]), ("детей нет", [])])
+def test_full_children_correction_replaces_partial_answer(correction, expected):
+    result = chat("к морю в ноябре из Москвы на неделю вдвоём, с двумя детьми")
+    result = chat(state=result["state"], action={"type": "answer_question", "question_id": "q_children", "free_text": "5"})
+    assert result["state"]["brief"]["children_ages"] == [5] and result["state"]["brief"]["kids_unknown"] == 1
+    result = chat(state=result["state"], action={"type": "answer_question", "question_id": "q_children", "free_text": correction})
+    assert result["state"]["brief"]["children_ages"] == expected
+    assert result["state"]["brief"]["kids_unknown"] == 0

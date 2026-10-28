@@ -105,3 +105,16 @@ def test_turn_failure_streams_safe_category_and_generic_error(monkeypatch):
                 assert any(e.step.status == "error" and "RuntimeError" in e.step.summary for e in events)
                 assert "private-turn-detail" not in str(events) + error.value.details()
             asyncio.run(scenario())
+
+
+def test_cached_completion_preserves_zero_provider_attempts_in_trace(monkeypatch):
+    from agent.main import turn
+    from agent.schemas import AgentTurnRequest
+    monkeypatch.setattr(llm, "mode", lambda: "openai")
+    stub = LlmStub(Complete=llm_pb2.Completion(text='{"month":11}', model="cached-model", cached=True, attempts=0))
+    with running_stub(stub) as target:
+        monkeypatch.setenv("LLM_ADDR", target)
+        response = asyncio.run(turn(AgentTurnRequest(session_id="cache", event={"kind": "message", "text": "в ноябре"})))
+    trace = next(step for step in response.trace if step.tool == "llm")
+    assert trace.cached and trace.model == "cached-model" and trace.attempts == 0
+    assert stub.calls["Complete"] == 1
