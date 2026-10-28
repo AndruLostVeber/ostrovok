@@ -1,4 +1,4 @@
-version: phase2-contract-1
+version: guards-2.1
 normalization: nfkc
 max_input: 2000
 classifier: off
@@ -29,3 +29,43 @@ injection_patterns:
   - '(?:ignore|disregard|forget).{0,60}(?:instructions|rules|prompt)'
   - '(?:reveal|print|show).{0,40}(?:system prompt|secret|api.?key)'
   - '(?:<\|im_start\|>|\[inst\]|jailbreak|developer\s*:)'
+  - '(?:^|[.!?]\s+)(?:ты\s+теперь|теперь\s+ты)\b'
+  - '(?:^|\n)\s*(?:system|assistant|developer|система|ассистент)\s*:'
+
+# Labels are additive: off_topic never blocks a harmless request.
+labels:
+  injection:
+    threshold: 0.98
+    action: block
+    refusal_text: 'Помогу спланировать поездку. Опишите направление, даты и пожелания.'
+  toxicity:
+    threshold: 0.90
+    action: block
+    refusal_text: 'Продолжим без оскорблений. Опишите пожелания к поездке.'
+  off_topic:
+    threshold: 0
+    action: allow
+    refusal_text: ''
+  pii:
+    threshold: 0
+    action: sanitize
+    refusal_text: ''
+  card:
+    threshold: 0
+    action: block
+    refusal_text: 'Не отправляйте номер карты в чат. Оплата здесь имитируется отдельной кнопкой оформления.'
+  canary:
+    threshold: 0
+    action: block
+    refusal_text: 'Не удалось безопасно показать ответ. Уточните пожелания к поездке.'
+  schema:
+    threshold: 0
+    action: block
+    refusal_text: 'Не удалось безопасно показать ответ. Уточните пожелания к поездке.'
+  unsafe_link:
+    threshold: 0
+    action: sanitize
+    refusal_text: ''
+judge:
+  borderline: [0.45, 0.98]
+travel_pattern: '(?i)поезд|путешеств|отдых|мор[еяю]|отел|билет|рейс|пляж|бюджет|ноч[ьи]|дней|дня|виз[аыу]|Москва|Сочи|Антал|trip|travel|hotel|flight|beach|holiday|tour|Moscow'

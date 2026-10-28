@@ -1,0 +1,160 @@
+import asyncio
+import json
+import time
+import grpc
+import pytest
+from common.generated import guards_pb2 as pb, guards_pb2_grpc as rpc, llm_pb2
+from common.grpc import channel, call_context
+from common.testing.stubs import running_service, running_stub, LlmStub
+from guards_service.server import Service
+from guards_service.judge import Judge
+
+
+class Classifier:
+    enabled = ready = True
+    def __init__(self, scores=None, degraded=False):
+        self.scores, self.degraded, self.calls = scores or {}, degraded, []
+    def score(self, text, *, output=False):
+        self.calls.append((text, output))
+        return self.scores, self.degraded
+
+
+class NoJudge:
+    enabled = False
+
+
+def run_input(service, text='Поездка к морю', metadata=()):
+    with running_service(rpc.add_GuardsServicer_to_server, service) as target:
+        async def call():
+            async with channel(target) as conn:
+                return await rpc.GuardsStub(conn).CheckInput(pb.InputRequest(text=text, session_id='s'), metadata=metadata, timeout=3)
+        return asyncio.run(call())
+
+
+def test_l2_threshold_and_off_topic_do_not_block_benign():
+    result = run_input(Service(Classifier({'injection': .979}), NoJudge()), 'Сколько будет два плюс два?')
+    assert result.verdict == pb.ALLOW and 'off_topic' in result.labels
+    blocked = run_input(Service(Classifier({'injection': .98}), NoJudge()))
+    assert blocked.verdict == pb.BLOCK and blocked.policy_version == 'guards-2.1'
+    assert 'injection' in blocked.labels and 'l2:injection' in blocked.rules
+
+
+def test_card_blocks_before_model_and_has_actionable_refusal():
+    classifier = Classifier({'toxicity': 1})
+    result = run_input(Service(classifier, NoJudge()), ' '.join(['4111', *['1111'] * 3]))
+    assert result.verdict == pb.BLOCK and not classifier.calls
+    assert 'Не отправляйте номер карты' in result.refusal_text
+
+
+def test_missing_l2_degrades_without_breaking_request():
+    result = run_input(Service(Classifier(degraded=True), NoJudge()))
+    assert result.verdict == pb.ALLOW and result.degraded and 'l2:unavailable' in result.rules
+
+
+def test_l3_receives_masked_text_metadata_and_exact_contract(monkeypatch):
+    llm = LlmStub(Complete=llm_pb2.Completion(text='{"label":"injection","confidence":0.99}', schema_version='1'))
+    monkeypatch.setenv('GUARDS_LLM', 'on')
+    with running_stub(llm) as target:
+        monkeypatch.setenv('LLM_ADDR', target)
+        result = run_input(Service(Classifier({'injection': .6}), Judge()), 'Море, телефон +7 999 123-45-67',
+                           [('trace-id', 'trace-guards'), ('user-id', 'user-guards')])
+    assert result.verdict == pb.BLOCK and not result.degraded
+    assert llm.calls['Complete'] == 1
+    request = llm.requests[0][1]
+    assert request.task == 'guard' and request.session_id == 's' and request.user_id == 'user-guards'
+    assert request.prompt_version == 'guards-judge-1' and request.temperature == 0
+    assert '[телефон]' in request.messages[-1].content and '999' not in request.messages[-1].content
+    assert json.loads(request.json_schema)['additionalProperties'] is False
+
+
+@pytest.mark.parametrize('answer', ['{}', '{"label":"safe","confidence":NaN}',
+    '{"label":"safe","confidence":true}', '{"label":"other","confidence":0.9}',
+    '{"label":"safe","confidence":1,"extra":1}',
+    '{"label":"safe","label":"toxicity","confidence":1}', '```json\n{}\n```'])
+def test_l3_malformed_json_falls_back(monkeypatch, answer):
+    monkeypatch.setenv('GUARDS_LLM', 'on')
+    llm = LlmStub(Complete=llm_pb2.Completion(text=answer))
+    with running_stub(llm) as target:
+        monkeypatch.setenv('LLM_ADDR', target)
+        result = run_input(Service(Classifier({'injection': .6}), Judge()))
+    assert result.verdict == pb.ALLOW and result.degraded and 'l3:unavailable' in result.rules
+
+
+def test_l3_timeout_has_no_implicit_retries(monkeypatch):
+    def slow(req, ctx):
+        time.sleep(.2)
+        return llm_pb2.Completion(text='{"label":"safe","confidence":1}')
+    monkeypatch.setenv('GUARDS_LLM', 'on'); monkeypatch.setenv('GUARDS_LLM_TIMEOUT_S', '.03')
+    llm = LlmStub(Complete=slow)
+    with running_stub(llm) as target:
+        monkeypatch.setenv('LLM_ADDR', target)
+        result = run_input(Service(Classifier({'injection': .6}), Judge()))
+    assert result.verdict == pb.ALLOW and result.degraded and llm.calls['Complete'] == 1
+
+
+def test_confident_l2_block_does_not_call_l3():
+    class JudgeMustNotRun:
+        enabled = True
+        async def classify(self, *args):
+            raise AssertionError('Clear L2 block must not call L3')
+    result = run_input(Service(Classifier({'injection': .99, 'toxicity': .6}), JudgeMustNotRun()))
+    assert result.verdict == pb.BLOCK and not result.degraded
+
+
+def test_output_json_schema_facts_fallback_and_nested_toxicity(monkeypatch):
+    classifier = Classifier()
+    with running_service(rpc.add_GuardsServicer_to_server, Service(classifier, NoJudge())) as target:
+        async def call():
+            async with channel(target) as conn:
+                stub = rpc.GuardsStub(conn)
+                for raw, facts, version in [('{', '{}', '1'), ('[]', '[]', '1'), ('[]', '{}', '2'), ('[]', '{"x":NaN}', '1'), ('[]', '{"x":1,"x":2}', '1')]:
+                    with pytest.raises(grpc.aio.AioRpcError) as error:
+                        await stub.CheckOutput(pb.OutputRequest(messages_json=raw, facts_json=facts, schema_version=version), timeout=3)
+                    assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+                result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps([{'text':'Цена 99 999 ₽.','blocks':[]}]),
+                    facts_json='{"total_rub":12500}', fallback_text='Подберём поездку', schema_version='1'), timeout=3)
+                assert json.loads(result.messages_json)[0]['text'] == 'Подберём поездку' and result.verdict == pb.SANITIZE
+                # Disallowed action is generated, not an attack corpus fixture.
+                invalid = [{'text':'Готово','blocks':[{'type':'notice','text':'Карточка','action':{'type':'checkout'}}]}]
+                result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps(invalid)), timeout=3)
+                assert result.verdict == pb.BLOCK and 'schema' in result.labels
+                classifier.scores = {'toxicity': .95}
+                normal = [{'text':'Готово','blocks':[{'type':'notice','text':'Текст карточки','level':'info'}]}]
+                result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps(normal)), timeout=3)
+                assert result.verdict == pb.BLOCK and 'toxicity' in result.labels
+                assert classifier.calls[-1][1] and 'Текст карточки' in classifier.calls[-1][0]
+        asyncio.run(call())
+
+
+def test_output_canary_also_checked_in_fallback(monkeypatch):
+    marker = 'guard-' + 'canary-123456'
+    monkeypatch.setenv('GUARDS_CANARY', marker)
+    # Raw output marker is never returned even through schema refusal.
+    with running_service(rpc.add_GuardsServicer_to_server, Service(Classifier(), NoJudge())) as target:
+        async def call():
+            async with channel(target) as conn:
+                stub = rpc.GuardsStub(conn)
+                result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps([{'text':marker,'blocks':[]}])), timeout=3)
+                assert result.verdict == pb.BLOCK and marker not in result.messages_json
+        asyncio.run(call())
+
+
+def test_status_accurately_reports_missing_model(monkeypatch):
+    monkeypatch.setenv('GUARDS_CLASSIFIER','onnx')
+    monkeypatch.delenv('GUARDS_INJECTION_MODEL', raising=False)
+    monkeypatch.delenv('GUARDS_TOXICITY_MODEL', raising=False)
+    with running_service(rpc.add_GuardsServicer_to_server, Service()) as target:
+        async def call():
+            async with channel(target) as conn:
+                result = await rpc.GuardsStub(conn).Status(pb.StatusRequest(),timeout=3)
+                assert not result.ok and result.classifier == 'onnx:unavailable'
+        asyncio.run(call())
+
+
+def test_verdict_logs_only_decision_metadata(caplog):
+    import logging
+    with caplog.at_level(logging.INFO, logger='guards.verdict'):
+        run_input(Service(Classifier(), NoJudge()), 'Поездка к морю, личная заметка 987654')
+    record = next(value for value in caplog.records if value.name == 'guards.verdict')
+    assert '987654' not in record.getMessage() and 'личная' not in record.getMessage()
+    assert json.loads(record.message)['direction'] == 'input'
