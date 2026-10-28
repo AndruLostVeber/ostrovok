@@ -55,7 +55,7 @@ def test_lift_is_not_the_sea():
 
 def test_place_named_in_first_message():
     assert rules.parse_redirect("В Сочи в июле с ребёнком")["destination"] == "сочи"
-    assert rules.parse_redirect("Кататься в Красной Поляне")["destination"] == "красной"
+    assert rules.parse_redirect("Кататься в Красной Поляне")["destination"] == "красной поляне"
     assert "destination" not in rules.parse_redirect("к морю в Ноябре, на неделю")
 
 

@@ -47,6 +47,7 @@ class GraphState(TypedDict):
     history: list[dict[str, Any]]
     notes: list[str]  # служебные замечания пользователю — main.py добавит их плашками
     want: str | None  # «покажи лучше Дубай» — узел направлений попробует выбрать это место
+    guess: str | None  # «хочу в турцию» — место, только если каталог узнал его целиком
     question: str | None  # «а там шумно?» — узел ответов ответит по фактам с экрана
     exclude_names: list[str]  # «только не Египет» — узел направлений переведёт в id
 
@@ -143,6 +144,8 @@ async def apply_event(gs: GraphState) -> GraphState:
             # «В Сочи с 10 по 17 августа» без города вылета сначала уточнит его, и Сочи не должен потеряться
             gs["want"] = brief["wanted_destination"] = brief["destination_scope"] = res.destination
             brief["destination_id"] = None
+        elif res.place_guess and not redirect and not picked and not brief.get("destination_scope"):
+            gs["guess"] = res.place_guess
         current = next((d for d in st.get("destinations") or [] if d["destination_id"] == brief.get("destination_id")),
                        None)
         if _resets_destination(brief, {**patch, **res.assumed}, current):
@@ -319,18 +322,53 @@ async def clarify(gs: GraphState) -> GraphState:
     return gs
 
 
-def _name_hit(name: str, d: dict) -> bool:
-    """«Египта», «в Хургаду» → совпадение по началу слова: падежи не мешают. LLM иногда отвечает кодом — «AER»,
-    а пользователь — латиницей или по-разговорному: «Sochi», «Эмираты», «Роза Хутор» (aliases из каталога)."""
+def _norm(text: str) -> list[str]:
+    return text.lower().replace("ё", "е").replace("«", "").replace("»", "").split()
+
+
+def _word_hit(word: str, name: str) -> bool:
+    """Одно слово с поправкой на падеж: «Татарстане» ~ «татарстан», «Турцию» ~ «турция», «Азию» ~ «азия».
+    Окончание — до двух букв, длина почти та же: «Краснодарский» не «красная», «Красное» не «краснодарский»."""
+    if len(name) < 4:
+        return word == name
+    return word.startswith(name[:max(3, len(name) - 2)]) and abs(len(word) - len(name)) <= 3
+
+
+def _place_names(d: dict) -> list[str]:
+    return [d["city"], d.get("country", ""), *(d.get("regions") or []), *(d.get("aliases") or [])]
+
+
+def _matched_name(name: str, d: dict, whole: bool = False) -> str | None:
+    """Каким своим названием место откликнулось на слова пользователя — город, страна, регион или синоним.
+    Слова сравниваются по порядку: «Красное море» — это Хургада и Шарм, а не Красная Поляна;
+    одно слово «Красную» подходит к обоим — пусть покажутся оба. whole — название целиком, для догадок
+    с маленькой буквы: «в большой отель» не должно найти «большой сочи»."""
+    words = _norm(name)
+    if not words:
+        return None
+    for full in _place_names(d):
+        tokens = _norm(full)
+        if tokens and all(_word_hit(w, t) for w, t in zip(words, tokens)) and (
+                len(words) == len(tokens) if whole else len(words) <= len(tokens)):
+            return full
+    return None
+
+
+def _name_hit(name: str, d: dict, whole: bool = False) -> bool:
+    """«Египта», «в Хургаду», «Татарстан» → совпадение с городом, страной, регионом или синонимом из каталога:
+    падежи не мешают. LLM иногда отвечает кодом — «AER», а пользователь — латиницей или по-разговорному:
+    «Sochi», «Эмираты», «Роза Хутор», «Кубань»."""
     if name.strip().upper() == d.get("destination_id"):
         return True
-    word = name.lower().replace("ё", "е").strip()
-    stem = word[:4]
-    if len(stem) < 3:
-        return False
-    if d["city"].lower().startswith(stem) or d.get("country", "").lower().startswith(stem):
-        return True
-    return any(word.startswith(a[:5]) or a.startswith(stem) for a in d.get("aliases") or [])
+    return _matched_name(name, d, whole) is not None
+
+
+def _scope_label(scope: str, hit: dict) -> str:
+    """Как назвать ограничение в панели: «в Россию» → «Россия», «в Татарстан» → «Татарстан», «в Адлер» → «Сочи»."""
+    found = _matched_name(scope, hit)
+    if found in (hit.get("country"), *(hit.get("regions") or [])):
+        return found
+    return hit["city"]
 
 
 async def destinations(gs: GraphState) -> GraphState:
@@ -369,16 +407,20 @@ async def destinations(gs: GraphState) -> GraphState:
     want = gs.get("want") or brief.get("wanted_destination")
     brief["wanted_destination"] = None  # место разобрано: выбрано, не подошло или его нет в каталоге
     scoped = False
-    if scope := brief.get("destination_scope"):
+    if (guess := gs.get("guess")) and not brief.get("destination_scope") and any(
+            _name_hit(guess, d, whole=True) for d in items + rejected_all):
+        brief["destination_scope"] = guess  # «хочу в турцию» узнали — дальше как с «В Турцию»
+    scope = brief.get("destination_scope")
+    if scope and len(_norm(scope)) > 1 and not any(_name_hit(scope, d) for d in items + rejected_all):
+        scope = _norm(scope)[0]  # «В Сочи Новый год» — второе слово с большой буквы оказалось не частью названия
+    if scope:
         if any(_name_hit(scope, d) for d in items + rejected_all):
             # «в Сочи», «в Турцию» — только этот город или города этой страны, чужие не подмешиваем
             scoped = True
             items = [d for d in items if _name_hit(scope, d)]
             rejected_all = [r for r in rejected_all if _name_hit(scope, r)]
-            hit = (items + rejected_all)[0]
             # «в Россию» → «Россия», «в Адлер» → «Сочи»: в панели условий — именем из каталога, не падежом
-            by_country = hit["country"].lower().startswith(scope.lower().replace("ё", "е")[:4])
-            brief["destination_scope"] = hit["country"] if by_country else hit["city"]
+            brief["destination_scope"] = _scope_label(scope, (items + rejected_all)[0])
             found = {"items": items}
         else:
             brief["destination_scope"] = None  # места нет среди направлений — ограничение не держим

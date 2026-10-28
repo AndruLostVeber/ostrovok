@@ -431,3 +431,45 @@ def test_same_place_when_trip_type_just_clarified():
     assert chat.state["brief"]["destination_id"] == "AER"
     chat.say("а можно отель подешевле, но тоже у моря?")
     assert chat.state["brief"]["destination_id"] == "AER" and chat.state["stage"] == "options"
+
+
+def test_region_names_and_cases():
+    kzn = {"destination_id": "KZN", "city": "Казань", "country": "Россия", "regions": ["Татарстан", "Поволжье"],
+           "aliases": ["kazan", "татария"]}
+    krp = {"destination_id": "KRP", "city": "Красная Поляна", "country": "Россия",
+           "regions": ["Краснодарский край", "Кубань"], "aliases": ["роза хутор"]}
+    hrg = {"destination_id": "HRG", "city": "Хургада", "country": "Египет", "regions": ["Красное море"], "aliases": []}
+    for name in ("Татарстан", "татарстане", "Татарию", "Поволжье", "Казани"):
+        assert graph._name_hit(name, kzn), name
+    for name in ("краснодарский край", "Краснодарский", "Кубань", "красную поляну", "Розу Хутор"):
+        assert graph._name_hit(name, krp), name
+    assert graph._name_hit("красное море", hrg)
+    assert not graph._name_hit("красное море", krp)  # слова сравниваются по порядку
+    assert not graph._name_hit("Краснодарский", hrg)
+    assert graph._scope_label("Татарстане", kzn) == "Татарстан"
+    assert graph._scope_label("Казани", kzn) == "Казань"
+
+
+def test_region_scope_shows_its_city():
+    chat = Chat()
+    chat.say("Хочу в Татарстан в июле из Москвы на неделю вдвоём")
+    assert chat.state["brief"]["destination_scope"] == "Татарстан"
+    assert chat.state["brief"]["destination_id"] == "KZN"  # один город региона — сразу варианты
+
+
+def test_region_scope_shows_several_cities():
+    chat = Chat()
+    chat.say("Хочу на Красное море в ноябре из Москвы на неделю вдвоём")
+    assert chat.state["brief"]["destination_scope"] == "Красное море"
+    assert {d["destination_id"] for d in chat.state["destinations"]} == {"HRG", "SSH"}
+
+
+def test_lowercase_place_is_a_guess():
+    chat = Chat()
+    resp = chat.say("хочу в турцию в июле из москвы на неделю вдвоём")
+    assert chat.state["brief"]["destination_scope"] == "Турция"
+    assert {d["country"] for d in chat.state["destinations"]} == {"Турция"}
+    chat = Chat()
+    resp = chat.say("хочу в отпуск в июле из москвы на неделю вдвоём")
+    assert not chat.state["brief"].get("destination_scope")
+    assert not any("нет в каталоге" in n for n in chat.notices(resp))
