@@ -4,8 +4,11 @@ COMPOSE_PROJECT_NAME ?= odin-zapros
 TEST_PROJECT ?= odin-tests
 PYTEST_ARGS ?=
 EVAL_MODE ?= rules
+GUARDS_CORPUS ?=
+GUARDS_BENIGN_HOLDOUT ?=
+GUARDS_MODELS_VOLUME ?= odin-guards-models
 
-.PHONY: up down logs dev mock test test-image proto schemas climate flights examples contracts eval
+.PHONY: up down logs dev mock test test-image proto schemas climate flights examples contracts eval guards-eval
 up:
 	docker compose up --build
 
@@ -52,3 +55,6 @@ contracts: proto
 
 eval: proto
 	docker run --rm --network "$(COMPOSE_PROJECT_NAME)_default" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python services/agent/eval/run_eval.py --mode $(EVAL_MODE)
+
+guards-eval: proto
+	python3 scripts/guards_eval.py --corpus "$(GUARDS_CORPUS)" --models-volume "$(GUARDS_MODELS_VOLUME)" --image "$(TEST_IMAGE)" $(if $(GUARDS_BENIGN_HOLDOUT),--benign-holdout "$(GUARDS_BENIGN_HOLDOUT)",)
