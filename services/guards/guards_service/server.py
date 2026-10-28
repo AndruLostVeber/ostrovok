@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import math
 import re
 import time
 import grpc
@@ -32,10 +33,18 @@ class Service(rpc.GuardsServicer):
         if not 0 <= low < high <= 1:
             raise ValueError('Invalid borderline interval')
 
+    @staticmethod
+    def _threshold(label, text):
+        rule = policy()['labels'][label]
+        cyrillic = len(re.findall(r'[а-яё]', text, re.I))
+        latin = len(re.findall(r'[a-z]', text, re.I))
+        return rule.get('language_thresholds', {}).get('ru', rule['threshold']) if cyrillic > latin else rule['threshold']
+
     async def _classify(self, result, text, session_id, *, output=False):
         if result['verdict'] == 'block':
             return result
         cfg = policy()
+        thresholds = {label: self._threshold(label, text) for label in cfg['labels']}
         # One CPU request at a time; queue is bounded by RPC's deadline.
         if self.capacity is None:
             self.capacity = asyncio.Semaphore(1)
@@ -56,7 +65,7 @@ class Service(rpc.GuardsServicer):
             result['rules'].append('l2:unavailable')
         low, high = cfg['judge']['borderline']
         borderline = any(low <= score < high for score in scores.values())
-        confident_block = any(score >= cfg['labels'][label]['threshold'] and
+        confident_block = any(score >= thresholds[label] and
                               cfg['labels'][label]['action'] == 'block' for label, score in scores.items())
         if self.judge.enabled and borderline and not confident_block:
             try:
@@ -73,7 +82,7 @@ class Service(rpc.GuardsServicer):
         for label, score in scores.items():
             rule = cfg['labels'][label]
             result['score'] = max(result['score'], score)
-            if score >= rule['threshold']:
+            if score >= thresholds[label]:
                 result['labels'].append(label)
                 result['rules'].append('l2:' + label if 'l3:classified' not in result['rules'] else 'classifier:' + label)
                 action = rule['action']
@@ -117,8 +126,13 @@ class Service(rpc.GuardsServicer):
     async def CheckOutput(self, request, context):
         started = time.perf_counter()
         try:
+            def finite_float(value):
+                number = float(value)
+                if not math.isfinite(number):
+                    raise ValueError('Nonfinite JSON')
+                return number
             def load(value):
-                return json.loads(value, object_pairs_hook=unique_object,
+                return json.loads(value, object_pairs_hook=unique_object, parse_float=finite_float,
                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError('Nonfinite JSON')))
             messages = load(request.messages_json)
             facts = load(request.facts_json or '{}')

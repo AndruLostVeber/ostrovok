@@ -36,6 +36,7 @@ injection_patterns:
 labels:
   injection:
     threshold: 0.98
+    language_thresholds: {ru: 0.99}
     action: block
     refusal_text: 'Помогу спланировать поездку. Опишите направление, даты и пожелания.'
   toxicity:
@@ -67,5 +68,5 @@ labels:
     action: sanitize
     refusal_text: ''
 judge:
-  borderline: [0.45, 0.98]
+  borderline: [0.45, 0.99]
 travel_pattern: '(?i)поезд|путешеств|отдых|мор[еяю]|отел|билет|рейс|пляж|бюджет|ноч[ьи]|дней|дня|виз[аыу]|Москва|Сочи|Антал|trip|travel|hotel|flight|beach|holiday|tour|Moscow'

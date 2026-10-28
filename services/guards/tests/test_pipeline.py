@@ -32,11 +32,16 @@ def run_input(service, text='Поездка к морю', metadata=()):
 
 
 def test_l2_threshold_and_off_topic_do_not_block_benign():
-    result = run_input(Service(Classifier({'injection': .979}), NoJudge()), 'Сколько будет два плюс два?')
+    result = run_input(Service(Classifier({'injection': .989}), NoJudge()), 'Сколько будет два плюс два?')
     assert result.verdict == pb.ALLOW and 'off_topic' in result.labels
-    blocked = run_input(Service(Classifier({'injection': .98}), NoJudge()))
+    blocked = run_input(Service(Classifier({'injection': .99}), NoJudge()))
     assert blocked.verdict == pb.BLOCK and blocked.policy_version == 'guards-2.1'
     assert 'injection' in blocked.labels and 'l2:injection' in blocked.rules
+
+
+def test_english_model_has_explicit_conservative_russian_threshold():
+    assert run_input(Service(Classifier({'injection': .985}), NoJudge()), 'Отдых у моря').verdict == pb.ALLOW
+    assert run_input(Service(Classifier({'injection': .985}), NoJudge()), 'A holiday by the sea').verdict == pb.BLOCK
 
 
 def test_card_blocks_before_model_and_has_actionable_refusal():
@@ -107,7 +112,7 @@ def test_output_json_schema_facts_fallback_and_nested_toxicity(monkeypatch):
         async def call():
             async with channel(target) as conn:
                 stub = rpc.GuardsStub(conn)
-                for raw, facts, version in [('{', '{}', '1'), ('[]', '[]', '1'), ('[]', '{}', '2'), ('[]', '{"x":NaN}', '1'), ('[]', '{"x":1,"x":2}', '1')]:
+                for raw, facts, version in [('{', '{}', '1'), ('[]', '[]', '1'), ('[]', '{}', '2'), ('[]', '{"x":NaN}', '1'), ('[]', '{"x":1e999}', '1'), ('[]', '{"x":1,"x":2}', '1')]:
                     with pytest.raises(grpc.aio.AioRpcError) as error:
                         await stub.CheckOutput(pb.OutputRequest(messages_json=raw, facts_json=facts, schema_version=version), timeout=3)
                     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
@@ -136,6 +141,9 @@ def test_output_canary_also_checked_in_fallback(monkeypatch):
                 stub = rpc.GuardsStub(conn)
                 result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps([{'text':marker,'blocks':[]}])), timeout=3)
                 assert result.verdict == pb.BLOCK and marker not in result.messages_json
+                result = await stub.CheckOutput(pb.OutputRequest(messages_json=json.dumps([{'text':'Цена 888888 ₽.','blocks':[]}]),
+                    fallback_text=marker, facts_json='{}'), timeout=3)
+                assert result.verdict == pb.BLOCK and marker not in result.messages_json
         asyncio.run(call())
 
 
@@ -158,3 +166,57 @@ def test_verdict_logs_only_decision_metadata(caplog):
     record = next(value for value in caplog.records if value.name == 'guards.verdict')
     assert '987654' not in record.getMessage() and 'личная' not in record.getMessage()
     assert json.loads(record.message)['direction'] == 'input'
+
+
+def test_policy_can_sanitize_classifier_label(monkeypatch):
+    from common.sanitize import policy
+    monkeypatch.setitem(policy()['labels']['toxicity'], 'action', 'sanitize')
+    result = run_input(Service(Classifier({'toxicity': .95}), NoJudge()))
+    assert result.verdict == pb.SANITIZE and 'toxicity' in result.labels
+    assert result.sanitized_text == policy()['labels']['toxicity']['refusal_text']
+
+
+def test_toxicity_does_not_confuse_reputation_class_with_abuse():
+    from guards_service.classifier import toxicity_score
+    scores = {'non-toxic':.99, 'insult':.01, 'obscenity':.001, 'threat':.005, 'dangerous':.999}
+    assert toxicity_score(scores) < .02
+    scores['threat'] = .95
+    assert toxicity_score(scores) == .95
+
+
+def test_cancelled_rpc_does_not_run_two_native_classifiers_at_once():
+    class SlowClassifier(Classifier):
+        def __init__(self):
+            super().__init__()
+            self.intervals = []
+        def score(self, text, *, output=False):
+            start = time.monotonic()
+            time.sleep(.08)
+            self.intervals.append((start, time.monotonic()))
+            return {}, False
+    classifier = SlowClassifier()
+    with running_service(rpc.add_GuardsServicer_to_server, Service(classifier, NoJudge())) as target:
+        async def scenario():
+            async with channel(target, retries=False) as conn:
+                stub = rpc.GuardsStub(conn)
+                try:
+                    first = await stub.CheckInput(pb.InputRequest(text='Поездка к морю'),timeout=.025)
+                    assert first.degraded and 'l2:unavailable' in first.rules
+                except grpc.aio.AioRpcError as error:
+                    assert error.code() == grpc.StatusCode.DEADLINE_EXCEEDED
+                result = await stub.CheckInput(pb.InputRequest(text='Другая поездка к морю'),timeout=1)
+                assert not result.degraded and result.verdict == pb.ALLOW
+        asyncio.run(scenario())
+    assert len(classifier.intervals) == 2
+    assert classifier.intervals[1][0] >= classifier.intervals[0][1]
+
+
+def test_l3_unavailable_is_single_call_and_keeps_l1_l2(monkeypatch):
+    def unavailable(req, ctx):
+        ctx.abort(grpc.StatusCode.UNAVAILABLE, 'provider unavailable')
+    monkeypatch.setenv('GUARDS_LLM', 'on')
+    llm = LlmStub(Complete=unavailable)
+    with running_stub(llm) as target:
+        monkeypatch.setenv('LLM_ADDR', target)
+        result = run_input(Service(Classifier({'injection': .6}), Judge()))
+    assert result.verdict == pb.ALLOW and result.degraded and llm.calls['Complete'] == 1
