@@ -35,3 +35,11 @@ def test_full_money_token_keeps_sign_and_grouped_thousands():
         assert grounded_text('Цена '+value+' ₽. Прямой рейс.',facts)=='Прямой рейс.'
     for value in ('12,500','12.500','12,500.50','12.500,50','12 500,50','+12 500'):
         assert unsupported_money('Цена '+value+' ₽.',facts)==[],value
+
+
+def test_currency_prefix_and_short_money_units_are_grounded():
+    facts={'bundles':[{'total_rub':12500}]}
+    for value in ('₽999000','RUB 999,000','999 тыс. ₽','1 млн руб.','RUB 1e6','-₽12 500','− RUB 12500'):
+        assert unsupported_money('Цена '+value+'.',facts),value
+    for value in ('₽12 500','RUB 12,500','12,5 тыс. ₽','12.5k RUB'):
+        assert unsupported_money('Цена '+value+'.',facts)==[],value
