@@ -21,3 +21,11 @@ hotel_region = Table('hotel_region', metadata, Column('destination_id',Text,prim
     Column('fetched_at',DateTime(timezone=True),nullable=False))
 Index('offer_request_fresh',offer.c.kind,offer.c.request_key,offer.c.valid_until)
 Index('fetch_source_time',source_fetch.c.source,source_fetch.c.fetched_at)
+
+from sqlalchemy import Float
+source_score = Table('source_score', metadata,
+    Column('source',Text,primary_key=True), Column('kind',Text,primary_key=True),
+    Column('success_rate',Float,nullable=False), Column('completeness',Float,nullable=False),
+    Column('coverage',Float,nullable=False), Column('price_accuracy',Float,nullable=False),
+    Column('p50_latency',Float,nullable=False), Column('score',Float,nullable=False),
+    Column('samples',Integer,nullable=False), Column('calculated_at',DateTime(timezone=True),nullable=False))

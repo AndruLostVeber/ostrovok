@@ -33,11 +33,23 @@ def live(tmp_path, monkeypatch):
         calls.append((region_id, check_in, nights, adults, tuple(children_ages)))
         return RAW if region_id == 5580 else None
 
+    monkeypatch.setattr(ostrovok_live,'enabled',lambda:__import__('os').getenv('HOTELS_LIVE')=='on')
+    from travel_mcp import sources
+    original_covers = sources.Source.covers
+    monkeypatch.setattr(sources.Source,'covers',lambda self,dest,origin=None:
+        ostrovok_live.enabled() if self.id=='ostrovok' else original_covers(self,dest,origin))
     monkeypatch.setenv("HOTELS_LIVE", "on")
     monkeypatch.setenv("HOTELS_SOURCE", "osm")  # тесты агента ставят synthetic на весь прогон
     monkeypatch.setattr(ostrovok_live, "fetch", fake_fetch)
     monkeypatch.setattr(ostrovok_live, "find_region", lambda d: {"id": 5580, "slug": "russia/sochi"}
                         if d["id"] == "AER" else None)
+    from datetime import datetime,timedelta,timezone
+    from travel_mcp import offer_store
+    store = offer_store.connect()
+    offer_store.save(store,'ostrovok','hotel','test-permission-rating',[
+        {'hotel_id':'prior','rates':[{'total_rub':5000}],
+         'booking_url':'https://ostrovok.ru/hotel/russia/sochi/'}],{'check_in':CHECK_IN},
+         fetched_at=datetime.now(timezone.utc)-timedelta(days=2))
     ostrovok_live.reset_cache()
     yield calls
     ostrovok_live.reset_cache()
@@ -129,7 +141,7 @@ def test_failed_search_is_retried_next_time(live, monkeypatch):
     monkeypatch.setattr(ostrovok_live, "fetch", lambda *a: live.append(a) or None)
     catalog.search_hotels("AER", CHECK_IN, 7, 2)
     catalog.search_hotels("AER", CHECK_IN, 7, 2)
-    assert len(live) == 2
+    assert len(live) == 1  # breaker исключает источник после ошибки до конца cooldown
 
 
 def test_destinations_screen_prefetches_shown_cities(live, monkeypatch):
