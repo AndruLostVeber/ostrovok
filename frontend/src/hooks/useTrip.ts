@@ -179,8 +179,11 @@ export function useTrip() {
       const created = await api.checkout(sessionId, contactName);
       setOrder(created);
       const view = await api.getSession(sessionId);
-      setTrip(view.state);
-      setMessages(view.messages);
+      if (!tripRef.current || view.version >= tripRef.current.version) {
+        tripRef.current = view.state;
+        setTrip(view.state);
+        setMessages(view.messages);
+      }
     });
   };
 

@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 import pytest
-from sqlalchemy import create_engine,text,select,func
+from sqlalchemy import create_engine,text,select,func,event as sql_event
 from sqlalchemy.engine import make_url
 from common.db import migrate
 from common.generated import agent_pb2 as pb
@@ -201,3 +201,38 @@ def test_expired_lease_replays_winner_without_recomputing(isolated,monkeypatch):
     assert result['body']['messages'][0]['text']=='Победивший ответ'
     assert calls==[1]
     assert len(store.get_session(sid)['messages'])==1
+
+
+def test_session_read_keeps_one_snapshot_during_concurrent_commit(isolated):
+    store,_=isolated;sid=seed(store);s=store.get_session(sid)
+    ready,resume=threading.Event(),threading.Event()
+    def pause(c,cursor,statement,params,ctx,many):
+        if threading.current_thread().name=='snapshot-reader' and statement.startswith('SELECT gateway.trip_states.state'):
+            ready.set();assert resume.wait(5)
+    sql_event.listen(store.engine,'after_cursor_execute',pause)
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        with ThreadPoolExecutor(max_workers=1,thread_name_prefix='snapshot') as pool:
+            def read():
+                threading.current_thread().name='snapshot-reader'
+                return store.get_session(sid)
+            pending=pool.submit(read)
+            try:
+                assert ready.wait(5)
+                s['state']['stage']='cart';s['state']['selected_bundle_id']='new-bundle'
+                s['cart']={'bundle':{'bundle_id':'new-bundle'}}
+                store.reserve('snapshot',sid,'digest','owner',30)
+                msg=store.message('agent','Корзина v2 создана')
+                store.commit_turn(s,{'kind':'cart'},'snapshot','owner',{'status':200,'body':{
+                    'messages':[msg],'state':s['state'],'version':2}},[msg],[])
+            finally:
+                resume.set()
+            snapshot=pending.result(timeout=5)
+    finally:
+        sql_event.remove(store.engine,'after_cursor_execute',pause)
+    assert snapshot['version']==1 and snapshot['state']['stage']=='brief'
+    assert snapshot['cart'] is None and snapshot['messages']==[]
+    current=store.get_session(sid)
+    assert current['version']==2 and current['state']['stage']=='cart'
+    assert current['cart']['bundle']['bundle_id']=='new-bundle'
+    assert [msg['text'] for msg in current['messages']]==['Корзина v2 создана']

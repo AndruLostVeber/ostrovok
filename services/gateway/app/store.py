@@ -41,12 +41,13 @@ class Store:
         self.engine = engine(url or os.getenv('GATEWAY_DATABASE_URL') or os.environ['DATABASE_URL'])
 
     @contextmanager
-    def transaction(self):
+    def transaction(self,*,isolation_level=None):
         if TEST_CONNECTION is not None:
             with _test_lock, TEST_CONNECTION.begin_nested():
                 yield TEST_CONNECTION
         else:
-            with self.engine.begin() as connection:
+            db = self.engine if isolation_level is None else self.engine.execution_options(isolation_level=isolation_level)
+            with db.begin() as connection:
                 yield connection
 
     def ping(self):
@@ -64,7 +65,8 @@ class Store:
         return self.get_session(sid)
 
     def get_session(self,sid):
-        with self.transaction() as c:
+        # State, cart and history belong to the same committed snapshot.
+        with self.transaction(isolation_level='REPEATABLE READ') as c:
             row = c.execute(select(m.trip_states.c.state,m.trip_states.c.version,m.sessions.c.user_id)
                 .join(m.sessions,m.sessions.c.id==m.trip_states.c.session_id).where(m.trip_states.c.session_id==sid)).mappings().first()
             if row is None:
