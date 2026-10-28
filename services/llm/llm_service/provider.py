@@ -80,13 +80,26 @@ def _semaphore() -> asyncio.Semaphore:
 
 async def complete(messages: list[tuple[str, str]] | str, *, max_tokens: int = 0) -> str:
     """Один вызов LLM. На 429 (личный ключ, Retry-After не приходит) — короткая пауза и повтор."""
-    async with _semaphore():
+    slots = _semaphore()
+    await slots.acquire()
+    release = True
+    try:
         for attempt in range(RETRIES):
             try:
                 model = _chat_model()
                 if max_tokens:
                     model = model.bind(max_tokens=max_tokens)
-                reply = await asyncio.to_thread(model.invoke, messages)
+                pending = asyncio.create_task(asyncio.to_thread(model.invoke, messages))
+                try:
+                    reply = await asyncio.shield(pending)
+                except asyncio.CancelledError:
+                    release = False
+                    def finished(task):
+                        slots.release()
+                        if not task.cancelled():
+                            task.exception()
+                    pending.add_done_callback(finished)
+                    raise
                 tokens = getattr(reply, "usage_metadata", None) or {}
                 usage.set({"tokens_in": tokens.get("input_tokens", 0), "tokens_out": tokens.get("output_tokens", 0),
                            "attempts": attempt + 1})
@@ -96,6 +109,9 @@ async def complete(messages: list[tuple[str, str]] | str, *, max_tokens: int = 0
                     raise
                 log.warning("GigaChat 429, повтор через %.1f с", 1.5 * (attempt + 1))
                 await asyncio.sleep(1.5 * (attempt + 1))
+    finally:
+        if release:
+            slots.release()
     raise RuntimeError("недостижимо")
 
 
