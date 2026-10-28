@@ -59,11 +59,11 @@ test("honeymoon: inferred относится и к взрослым, и к ти�
 });
 
 test("пропуск q_where сохраняет default, профиль trip_type сохраняет profile", () => {
-  for (const [source, hint] of [["default", "По умолчанию"], ["profile", "Из прошлых поездок"]]) {
-    const place = field(state({ trip_type: "beach" }, { place: "beach", sources: { trip_type: source } }), "destination_scope");
+  for (const [source, kind, label, hint] of [["default", "any", "Любое направление", "По умолчанию"], ["profile", "beach", "К морю", "Из прошлых поездок"]]) {
+    const place = field(state({ trip_type: kind }, { place: kind, sources: { trip_type: source } }), "destination_scope");
     assert.match(place.attributes, /is-assumed/);
     assert.ok(place.attributes.includes(hint));
-    assert.match(place.content, /К морю/);
+    assert.ok(place.content.includes(label));
   }
 });
 
