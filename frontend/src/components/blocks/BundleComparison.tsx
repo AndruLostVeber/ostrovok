@@ -77,6 +77,7 @@ function Row({ icon, children, price }: { icon: ReactNode; children: ReactNode; 
 function Segment({ item }: { item: BundleItem }) {
   const d = item.details ?? {};
   const train = d.mode === "train";
+  const real = d.source === "aviasales";
   const route = d.stops
     ? `пересадка${d.via ? ` в ${d.via === "IST" ? "Стамбуле" : d.via}` : ""}${d.layover_min ? `, ждать ${duration(d.layover_min)}` : ""}`
     : "без пересадок";
@@ -84,7 +85,22 @@ function Segment({ item }: { item: BundleItem }) {
     <Row icon={train ? <TrainFront size={16} /> : <Plane size={16} />} price={item.price_rub}>
       <b>{item.kind === "outbound" ? "Туда" : "Обратно"} · {day(item.start_at)}</b>
       <span>{clock(item.start_at)} → {clock(item.end_at)} · {duration(d.duration_min)}</span>
-      <small>{route}{train ? "" : d.baggage ? " · с багажом" : " · без багажа"}</small>
+      <small>
+        {real && d.carrier ? `${d.carrier} · ` : ""}{route}
+        {train || real ? "" : d.baggage ? " · с багажом" : " · без багажа"}
+      </small>
+      {real && (
+        <span className="segment__source">
+          <span className="segment__real" title={d.found_at ? `Цена найдена ${day(d.found_at)}` : undefined}>
+            настоящая цена
+          </span>
+          {d.booking_url && (
+            <a href={d.booking_url} target="_blank" rel="noreferrer nofollow">
+              Посмотреть билеты <ExternalLink size={12} />
+            </a>
+          )}
+        </span>
+      )}
     </Row>
   );
 }

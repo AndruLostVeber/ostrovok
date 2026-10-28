@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS flight_prices (
     transfers     INTEGER NOT NULL DEFAULT 0,
     duration_min  INTEGER,
     price_rub     INTEGER NOT NULL,
+    link          TEXT,
     found_at      TEXT,
     fetched_at    TEXT    NOT NULL,
     source        TEXT    NOT NULL DEFAULT 'aviasales',
@@ -57,7 +58,17 @@ def connect(data_dir: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Колонки, добавленные после первых сборов, — чтобы старая БД не требовала пересбора."""
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(flight_prices)")}
+    for column, decl in (("link", "TEXT"),):
+        if column not in have:
+            conn.execute(f"ALTER TABLE flight_prices ADD COLUMN {column} {decl}")
+    conn.commit()
 
 
 def upsert(conn: sqlite3.Connection, rows: list[dict]) -> int:
@@ -67,15 +78,16 @@ def upsert(conn: sqlite3.Connection, rows: list[dict]) -> int:
     conn.executemany(
         """INSERT INTO flight_prices
            (origin, destination, depart_date, departure_at, airline, flight_number,
-            transfers, duration_min, price_rub, found_at, fetched_at, source)
+            transfers, duration_min, price_rub, link, found_at, fetched_at, source)
            VALUES (:origin, :destination, :depart_date, :departure_at, :airline, :flight_number,
-                   :transfers, :duration_min, :price_rub, :found_at, :fetched_at, :source)
+                   :transfers, :duration_min, :price_rub, :link, :found_at, :fetched_at, :source)
            ON CONFLICT (origin, destination, depart_date, departure_at, airline, flight_number)
            DO UPDATE SET price_rub = excluded.price_rub,
                          duration_min = COALESCE(excluded.duration_min, duration_min),
+                         link = COALESCE(excluded.link, link),
                          found_at = excluded.found_at,
                          fetched_at = excluded.fetched_at""",
-        rows,
+        [{"link": None, **r} for r in rows],
     )
     conn.commit()
     return len(rows)

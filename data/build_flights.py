@@ -103,6 +103,8 @@ def _rows(payload: dict, origin: str, destination: str) -> list[dict]:
             "transfers": int(item.get("transfers") or item.get("number_of_changes") or 0),
             "duration_min": item.get("duration_to") or item.get("duration") or None,
             "price_rub": int(round(float(price))),
+            # относительный путь вида /search/MOW1007AER1?… — абсолютный собирает flights.py
+            "link": item.get("link"),
             "found_at": item.get("found_at"),
             "fetched_at": fetched_at,
             "source": "aviasales",
