@@ -74,7 +74,7 @@ def test_segments_in_catalog_format(store):
     assert seg["arrive_at"].startswith("2027-07-10T10:05"), "прилёт = вылет + длительность"
     assert {"id", "kind", "carrier", "depart_at", "arrive_at", "duration_min",
             "stops", "price_rub", "baggage", "via", "layover_min"} <= seg.keys()
-    assert seg["booking_url"] == "https://www.aviasales.ru/search/MOW1007AER1?t=abc"
+    assert seg["booking_url"] == "https://www.aviasales.ru/search/MOW1007AER2?t=abc", "тот же билет, на двоих"
 
 
 def test_booking_url_falls_back_to_route_search(store):
@@ -166,3 +166,58 @@ def test_catalog_falls_back_to_synthetic(monkeypatch, tmp_path):
     out = catalog.search_transport("MOW", "AER", "2027-07-10", 7, 2, 0)["outbound"]
     assert out, "генератор должен сработать, когда реальных данных нет"
     assert all("source" not in s or s["source"] != "aviasales" for s in out)
+
+
+API_ANSWER = {"success": True, "data": [
+    {"origin": "MOW", "destination": "AER", "departure_at": "2027-07-10T07:40:00+03:00", "airline": "SU",
+     "flight_number": 1120, "transfers": 0, "duration_to": 145, "price": 5200,
+     "link": "/search/MOW1007AER1?t=SU17654321&search_date=01062027"},
+    {"origin": "MOW", "destination": "AER", "departure_at": "2027-07-11T09:00:00+03:00", "airline": "DP",
+     "flight_number": 405, "price": 3100, "link": "/search/MOW1107AER1?t=DP1"},  # другая дата — не берём
+]}
+
+
+@pytest.fixture
+def tp_live(store, monkeypatch):
+    """Токен есть, сеть подменена: считаем запросы к Travelpayouts."""
+    calls = []
+
+    def fake_fetch(origin, destination, day):
+        calls.append((origin, destination, day))
+        return flight_store.rows_from_api(API_ANSWER, origin, destination)
+
+    monkeypatch.setenv("AVIASALES_TOKEN", "test-token")
+    monkeypatch.setenv("FLIGHTS_LIVE", "on")
+    monkeypatch.setattr(flights, "fetch_day", fake_fetch)
+    return store[0], calls
+
+
+def test_token_gives_a_specific_ticket_link(tp_live):
+    data_dir, calls = tp_live
+    segs = flights.segments(data_dir, MOW, AER, DAY, pax=2.0, fallback_min=138)
+    assert [s["carrier"] for s in segs] == ["SU"]
+    assert segs[0]["price_rub"] == 10400
+    assert segs[0]["booking_url"] == "https://www.aviasales.ru/search/MOW1007AER2?t=SU17654321&search_date=01062027"
+    flights.segments(data_dir, MOW, AER, DAY, pax=2.0, fallback_min=138)
+    assert len(calls) == 1, "маршрут и дата — один запрос, дальше из БД"
+
+
+def test_flight_to_place_without_airport_uses_its_airport(tp_live):
+    data_dir, calls = tp_live
+    krp = {"id": "KRP", "airport": "AER", "tz": "Europe/Moscow"}
+    assert flights.segments(data_dir, MOW, krp, DAY, pax=1.0, fallback_min=138)
+    assert calls == [("MOW", "AER", DAY)]
+
+
+def test_no_token_no_requests(store, monkeypatch):
+    monkeypatch.delenv("AVIASALES_TOKEN", raising=False)
+    monkeypatch.setattr(flights, "fetch_day", lambda *a: pytest.fail("без токена в сеть не ходим"))
+    assert flights.segments(store[0], MOW, AER, DAY, pax=1.0, fallback_min=138) == []
+
+
+def test_failed_request_is_retried(tp_live, monkeypatch):
+    data_dir, calls = tp_live
+    monkeypatch.setattr(flights, "fetch_day", lambda *a: calls.append(a) or None)
+    flights.segments(data_dir, MOW, AER, DAY, pax=1.0, fallback_min=138)
+    flights.segments(data_dir, MOW, AER, DAY, pax=1.0, fallback_min=138)
+    assert len(calls) == 2

@@ -92,6 +92,41 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def rows_from_api(payload: dict, origin: str, destination: str) -> list[dict]:
+    """Ответ Travelpayouts prices_for_dates → строки для БД. Поля, которых нет, не выдумываем: пишем None."""
+    fetched_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    rows = []
+    for item in payload.get("data") or []:
+        departure_at = item.get("departure_at")
+        price = item.get("price") or item.get("value")
+        if not departure_at or not price:
+            continue
+        rows.append({
+            "origin": item.get("origin") or origin,
+            "destination": item.get("destination") or destination,
+            "depart_date": departure_at[:10],
+            "departure_at": departure_at,
+            "airline": item.get("airline") or "",
+            "flight_number": str(item.get("flight_number") or ""),
+            "transfers": int(item.get("transfers") or item.get("number_of_changes") or 0),
+            "duration_min": item.get("duration_to") or item.get("duration") or None,
+            "price_rub": int(round(float(price))),
+            # относительный путь вида /search/MOW1007AER1?t=… — ссылка на этот билет, абсолютную собирает flights.py
+            "link": item.get("link"),
+            "found_at": item.get("found_at"),
+            "fetched_at": fetched_at,
+            "source": "aviasales",
+        })
+    return rows
+
+
+def fetched_recently(conn: sqlite3.Connection, origin: str, destination: str, period: str, max_age_hours: int) -> bool:
+    row = conn.execute("SELECT fetched_at FROM fetch_log WHERE origin = ? AND destination = ? AND period = ?",
+                       (origin, destination, period)).fetchone()
+    return bool(row) and datetime.fromisoformat(row["fetched_at"]) >= datetime.now().astimezone() - timedelta(
+        hours=max_age_hours)
+
+
 def upsert(conn: sqlite3.Connection, rows: list[dict]) -> int:
     """Идемпотентно: повторный забор тех же рейсов обновляет цену, а не плодит строки."""
     if not rows:

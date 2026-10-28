@@ -67,13 +67,17 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
   );
 }
 
+/** Ссылка ведёт на конкретный билет (?t=… от Travelpayouts), а не на поиск по дате. */
+const ticketLink = (url: string) => /[?&]t=/.test(url);
+
 /** Всё, из чего собран пакет, — ссылками на сайты (билеты на Aviasales, номер на Островке)
  * и ссылка на готовую корзину в приложении: откроет поездку с этим пакетом в корзине. */
 export function BookingLinks({ bundle, sessionId, withCart = true }: { bundle: BundleCard; sessionId?: string; withCart?: boolean }) {
   const [copied, setCopied] = useState(false);
   const links = bundle.items.filter((i) => i.details?.booking_url).map((i) => ({
     url: i.details!.booking_url!,
-    label: i.kind === "outbound" ? "Билеты туда" : i.kind === "return" ? "Билеты обратно" : "Номер на Островке",
+    label: i.kind === "hotel" ? "Номер на Островке"
+      : `${ticketLink(i.details!.booking_url!) ? "Билет" : "Билеты на дату"} ${i.kind === "outbound" ? "туда" : "обратно"}`,
   }));
   // у старых пакетов в истории чата корзины уже нет — ссылку даём только на актуальные
   const cart = withCart ? cartLink(bundle.bundle_id, sessionId) : null;
@@ -137,8 +141,9 @@ function Segment({ item }: { item: BundleItem }) {
             </span>
           )}
           {d.booking_url && (
-            <a href={d.booking_url} target="_blank" rel="noreferrer nofollow">
-              Посмотреть билеты <ExternalLink size={12} />
+            <a href={d.booking_url} target="_blank" rel="noreferrer nofollow"
+              title={ticketLink(d.booking_url) ? undefined : "Конкретный билет известен только для рейсов Travelpayouts — здесь поиск на эту дату"}>
+              {ticketLink(d.booking_url) ? "Этот билет на Aviasales" : "Билеты на эту дату"} <ExternalLink size={12} />
             </a>
           )}
         </span>
