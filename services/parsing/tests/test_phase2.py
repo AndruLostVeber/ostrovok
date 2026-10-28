@@ -213,9 +213,11 @@ def test_short_train_has_affordable_pair_that_preserves_hotel_nights(monkeypatch
     back=[s for s in result['return'] if s['kind']=='train']
     flights_out=[s['price_rub'] for s in result['outbound'] if s['kind']=='flight']
     flights_back=[s['price_rub'] for s in result['return'] if s['kind']=='flight']
-    assert min(s['price_rub'] for s in outbound)+min(s['price_rub'] for s in back)<median(flights_out)+median(flights_back)
-    assert any(catalog._arrives_in_time(s,date.fromisoformat(DAY)) for s in outbound)
-    assert any(datetime.fromisoformat(s['depart_at']).hour>=12 for s in back)
+    feasible_pairs=[(out,ret) for out in outbound for ret in back
+        if catalog._arrives_in_time(out,date.fromisoformat(DAY))
+        and datetime.fromisoformat(ret['depart_at']).hour>=12
+        and datetime.fromisoformat(ret['depart_at']).date()==date.fromisoformat(DAY)+timedelta(days=7)]
+    assert any(out['price_rub']+ret['price_rub']<median(flights_out)+median(flights_back) for out,ret in feasible_pairs)
     assert len({s['id'] for s in outbound})==len(outbound)==2
 
 
