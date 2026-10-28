@@ -21,7 +21,7 @@ def invented_numbers(text: str, allowed: set[str]) -> set[str]:
 
 # Публичные функции ниже сохраняют прежнюю числовую проверку агента и добавляют
 # проверку именно денежных утверждений: даты, рейсы и температуры — не цены.
-_AMOUNT = r'(?:[+\-−][ \u00a0\u202f]*)?\d(?:[\d.,_ \u00a0\u202f]*\d)?(?:[eE][+\-]?\d+)?'
+_AMOUNT = r'(?:[+\-−][\s\u00a0\u202f]*)?\d(?:[\d.,_\s\u00a0\u202f]*\d)?(?:[eE][+\-]?\d+)?'
 _MULTIPLIER = r'тыс\.?|тысяч[аиу]?|млн\.?|миллион(?:а|ов)?|[kкmм]'
 _MONEY = re.compile(r'(?<![\w.,+\-−])(' + _AMOUNT + r')\s*(' + _MULTIPLIER + r')?\s*(?:₽|руб(?:\.|лей|ля|ль)?\b|RUB\b)', re.I)
 _MONEY_PREFIX = re.compile(r'(?<!\w)(?:₽\s*|(?:руб\.?|RUB)\s+)(' + _AMOUNT + r')\s*(' + _MULTIPLIER + r')?(?!\w)', re.I)
@@ -63,7 +63,10 @@ def money_values(facts):
 
 def _money_decimal(token):
     """Разбирает весь денежный токен, включая знак и RU/EN группировку тысяч."""
-    value = re.sub(r'[ \u00a0\u202f]', '', token).replace('−','-')
+    unsigned = re.sub(r'^[+\-−]\s*','',token)
+    if re.search(r'\s',unsigned) and not re.fullmatch(r'\d{1,3}(?:\s+\d{3})+(?:[.,]\d{1,2})?',unsigned):
+        return None
+    value = re.sub(r'\s', '', token).replace('−','-')
     if re.fullmatch(r'[+\-]?\d+(?:[.,]\d{1,2})?',value):
         return _decimal(value)
     if re.fullmatch(r'[+\-]?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?',value):
@@ -73,8 +76,8 @@ def _money_decimal(token):
     return None
 
 
-def unsupported_money(text, facts):
-    """Неподтверждённые суммы (допуск 1 ₽); неоднозначный токен всегда отклоняется."""
+def _unsupported_money(text, facts):
+    """Сохраняет границы токена до разбиения текста на предложения."""
     allowed = money_values(facts)
     unsupported = []
     for match in chain(_MONEY.finditer(text),_MONEY_PREFIX.finditer(text)):
@@ -86,8 +89,13 @@ def unsupported_money(text, facts):
             multiplier = match.group(2).casefold()
             amount *= 1000 if multiplier.startswith(('тыс','k','к')) else 1000000
         if amount is None or not any(abs(amount-number) <= 1 for number in allowed):
-            unsupported.append(token if amount is None else amount)
+            unsupported.append((match.start(),match.end(),token if amount is None else amount))
     return unsupported
+
+
+def unsupported_money(text, facts):
+    """Неподтверждённые суммы (допуск 1 ₽); неоднозначный токен всегда отклоняется."""
+    return [amount for _,_,amount in _unsupported_money(text,facts)]
 
 
 def booking_urls(facts):
@@ -126,7 +134,14 @@ def unsupported_urls(text, facts):
 
 def grounded_text(text, facts):
     """Удаляет целые неподтверждённые фразы, не меняя цену на другую."""
-    parts = re.split(r'(?<=[.!?;])\s+|\n+', text)
-    kept = [part for part in parts if not unsupported_money(part, facts)
-            and not unsupported_urls(part, facts)]
+    # «тыс. ₽» или перенос внутри цены нельзя проверять отдельными обрывками.
+    bad = [(start,end) for start,end,_ in _unsupported_money(text,facts)]
+    allowed = booking_urls(facts)
+    bad += [match.span() for match in _URL.finditer(text) if match.group().rstrip('.,;:!?') not in allowed]
+    parts, cursor = [],0
+    for boundary in re.finditer(r'(?<=[.!?;])\s+|\n+',text):
+        parts.append((cursor,boundary.start(),text[cursor:boundary.start()]))
+        cursor = boundary.end()
+    parts.append((cursor,len(text),text[cursor:]))
+    kept = [part for start,end,part in parts if not any(first<end and last>start for first,last in bad)]
     return text.strip() if len(kept) == len(parts) else '\n'.join(kept).strip()
