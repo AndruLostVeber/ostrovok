@@ -44,6 +44,11 @@ class Service(rpc.ParsingServicer):
             params = json.loads(request.params_json or "{}")
             if not isinstance(params, dict):
                 raise ValueError("параметры должны быть объектом")
+            if method == "SearchDestinations" and request.visas:
+                supplied = params.get("visas",[])
+                if not isinstance(supplied,list) or any(not isinstance(value,str) for value in supplied):
+                    raise ValueError("visas должен быть списком")
+                params["visas"] = sorted(set(supplied) | set(request.visas))
             def search():
                 remaining = context.time_remaining()
                 deadline = time.monotonic()+remaining if remaining is not None else None

@@ -111,7 +111,11 @@ def min_trip_price(origin_id: str | None, destination_id: str, day: date, nights
 def search_destinations(month: int, origin_id: str | None, trip_type: str = "any", min_sea_c: float | None = None,
                         min_air_c: float | None = None, max_travel_hours: float | None = None,
                         visa_free_only: bool = False, nights: int = 7, adults: int = 2, children: int = 0,
-                        limit: int = 10, date_out: str | None = None, pets: bool = False) -> dict:
+                        limit: int = 10, date_out: str | None = None, pets: bool = False,
+                        visas: list[str] | None = None) -> dict:
+    if visas is not None and (not isinstance(visas,list) or any(visa not in {"schengen","us","uk"} for visa in visas)):
+        raise ValueError("неизвестный вид имеющейся визы")
+    held_visas = set(visas or [])
     origin = origins()[origin_id] if origin_id else None  # None — только отель, дорога не нужна
     if trip_type == "beach":
         min_sea_c = BEACH_DEFAULTS["min_sea_c"] if min_sea_c is None else min_sea_c
@@ -134,7 +138,7 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
     # отели Островка: на карточках — только то, что уже в кэше; показанные города дозапрашиваем в фоне
     with ostrovok_live.without_waiting():
         found = _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,
-                                   visa_free_only, nights, adults, children, limit, day, pets, pax)
+                                   visa_free_only, nights, adults, children, limit, day, pets, pax, held_visas)
     if os.getenv("HOTELS_SOURCE", "osm") != "synthetic":
         dests = destinations()
         ostrovok_live.prefetch(DATA_DIR, [(dests[i["destination_id"]], day.isoformat(), nights, adults, [7] * children)
@@ -143,13 +147,16 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
 
 
 def _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,
-                       visa_free_only, nights, adults, children, limit, day, pets, pax) -> dict:
+                       visa_free_only, nights, adults, children, limit, day, pets, pax, held_visas=None) -> dict:
     items, rejected = [], []
     for dest in destinations().values():
         if origin and (dest["id"] == origin_id or _km(origin, dest) < NEAR_KM):  # из Сочи на Поляну не летают
             continue
         climate = get_climate(dest["id"], month)
         visa = get_visa_rule(dest["country_code"])
+        if set(visa.get("accepts",[])) & (held_visas or set()):
+            # Условия применимости визы остаются в справочной заметке.
+            visa = {**visa,"regime":"held","note":"Есть подходящая виза. "+visa["note"]}
         hours, stops = _flight_hours(origin, dest) if origin else (None, None)
         reasons = []
         if trip_type != "any" and trip_type not in dest["tags"]:
@@ -160,7 +167,7 @@ def _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c
             reasons.append(f"воздух {climate['air_max_c']} °C — ниже {min_air_c} °C")
         if max_travel_hours is not None and hours is not None and hours > max_travel_hours:
             reasons.append(f"дорога {hours} ч — дольше {max_travel_hours} ч")
-        if visa_free_only and visa["regime"] not in VISA_FREE:
+        if visa_free_only and visa["regime"] not in VISA_FREE | {"held"}:
             reasons.append("нужна виза заранее")
         if reasons:
             rejected.append({"destination_id": dest["id"], "city": dest["city"], "country": dest["country"],

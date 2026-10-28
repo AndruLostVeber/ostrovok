@@ -225,3 +225,31 @@ def test_visa_seed_accepts_schengen_with_country_conditions():
     assert catalog.get_visa_rule('ES')['accepts']==['schengen']
     cy=catalog.get_visa_rule('CY')
     assert cy['accepts']==['schengen'] and 'два или несколько' in cy['note']
+
+
+@pytest.mark.parametrize('wire',['json','proto'])
+def test_held_visa_reaches_real_rpc_and_changes_filter(monkeypatch,wire):
+    """Оба поля контракта работают; кэш различает наличие визы."""
+    monkeypatch.setenv('FLIGHTS_SOURCE','synthetic')
+    monkeypatch.setenv('HOTELS_SOURCE','synthetic')
+    subset={k:v for k,v in catalog.destinations().items() if v['country_code'] in {'ES','CY'}}
+    assert subset
+    monkeypatch.setattr(catalog,'destinations',lambda:subset)
+    monkeypatch.setattr(catalog,'min_trip_price',lambda *a,**kw:10000)
+    with running_service(rpc.add_ParsingServicer_to_server,Service()) as target:
+        async def run():
+            async with channel(target) as connection:
+                stub=rpc.ParsingStub(connection)
+                params=dict(month=7,origin_id=None,visa_free_only=True,date_out=DAY)
+                without=await stub.SearchDestinations(pb.Query(schema_version=SCHEMA_VERSION,
+                    params_json=json.dumps(params)),timeout=5)
+                held=await stub.SearchDestinations(pb.Query(schema_version=SCHEMA_VERSION,
+                    params_json=json.dumps({**params,**({'visas':['schengen']} if wire=='json' else {})}),
+                    visas=['schengen'] if wire=='proto' else []),timeout=5)
+                return json.loads(without.data_json),json.loads(held.data_json)
+        without,held=asyncio.run(run())
+    assert not without['items'] and len(without['rejected'])==len(subset)
+    assert len(held['items'])==len(subset) and not held['rejected']
+    assert {row['visa']['regime'] for row in held['items']}=={'held'}
+    assert all('действующая' in row['visa']['note'] for row in held['items'])
+    assert all(catalog.get_visa_rule(v['country_code'])['regime']=='visa' for v in subset.values())
