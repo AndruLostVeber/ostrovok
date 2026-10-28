@@ -484,9 +484,10 @@ def _segment_details(seg: dict) -> dict:
             **{k: seg[k] for k in SEGMENT_EXTRA if seg.get(k) is not None}}
 
 
-# что ещё знаем про настоящий отель из OpenStreetMap — витрина показывает адрес, район, сайт и ссылку на карту
+# что ещё знаем про настоящий отель (Островок, OpenStreetMap) — витрина показывает адрес, район, сайт и ссылки
+HOTEL_PRICE = {"ostrovok": "настоящие: выдача Островка на эти даты", "osm": "демо"}
 HOTEL_EXTRA = ("kind", "address", "website", "osm_url", "district", "district_note", "to_lift_m", "source",
-               "price_note", "demo_fields")
+               "price_note", "demo_fields", "booking_url")
 
 
 def _hotel_title(hotel: dict) -> str:
@@ -705,7 +706,7 @@ def _bundle_facts(label: str, combo: dict, brief: dict) -> dict:
                   "до_подъёмника_м": hotel.get("to_lift_m"), "район": hotel.get("district"),
                   "о_районе": hotel.get("district_note"),
                   "подходит_детям": hotel["kids_friendly"], "отмена": cancel},
-        "цены": "демо" if hotel.get("source") == "osm" else "синтетические",
+        "цены": HOTEL_PRICE.get(hotel.get("source"), "синтетические"),
         "предупреждения": [c["message"] for c in combo["checks"] if c["status"] != "ok"],
     }
 
@@ -910,6 +911,8 @@ async def options(gs: GraphState) -> GraphState:
             else f"{city}: собрал три варианта, дорога, трансфер и отель уже состыкованы.")
     if ex.summary:
         text += f" {ex.summary}"
+    if any(c["hotel"].get("source") == "ostrovok" for c in picks.values()):
+        text += " Отели и цены — живая выдача Островка на ваши даты, у каждого отеля ссылка на номер."
     if any(c["hotel"].get("source") == "osm" for c in picks.values()):
         text += " Отели настоящие (OpenStreetMap), а цены и наличие — демо: открытых данных о них нет."
     if pick := st.get("auto_pick"):

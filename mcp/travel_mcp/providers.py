@@ -1,11 +1,13 @@
 """Поставщики отелей. Агенту всё равно, откуда отели: формат один (docs/MCP_TOOLS.md, search_hotels).
 
+- OstrovokLiveProvider — живая выдача Островка: настоящие отели и цены на даты (ostrovok_live.py).
 - OsmDemoProvider — настоящие отели из OpenStreetMap (data/hotels/<ID>.json, собирает data/build_hotels.py),
   цены, наличие, питание и тарифы — демо: в открытых данных их нет.
 - SyntheticProvider — генератор для направлений без собранных данных и для тестов.
 - PartnerApiProvider — место, куда встаёт инвентарь Островка: тот же интерфейс, настоящие цены и наличие.
 
-Выбор — переменная HOTELS_SOURCE: osm (по умолчанию: OSM, где данные собраны, иначе генератор) | synthetic.
+Выбор — переменная HOTELS_SOURCE: osm (по умолчанию: Островок, если ответил; иначе OSM, где данные собраны;
+иначе генератор) | synthetic. Поставщик, вернувший None, уступает следующему. HOTELS_LIVE=off — без Островка.
 """
 
 import json
@@ -17,6 +19,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 from zoneinfo import ZoneInfo
+
+from travel_mcp import ostrovok_live
 
 MEALS = {"RO": 1.0, "BB": 1.12, "HB": 1.3, "AI": 1.55}
 HOTEL_NAMES = [
@@ -41,7 +45,7 @@ class HotelProvider(Protocol):
     def covers(self, dest: dict) -> bool: ...
 
     def search(self, dest: dict, check_in: str, nights: int, adults: int, children_ages: list[int],
-               context: dict) -> list[dict]: ...
+               context: dict) -> list[dict] | None: ...
 
 
 def room_name(adults: int, children_ages: list[int]) -> tuple[str, bool]:
@@ -186,6 +190,22 @@ class OsmDemoProvider:
         return hotels
 
 
+class OstrovokLiveProvider:
+    """Публичная выдача Островка: отели, тарифы и цены на эти даты настоящие, со ссылкой на номер.
+    Нет сети или города на Островке — None, и отвечает следующий поставщик."""
+
+    name = "ostrovok"
+
+    def __init__(self, data_dir: Path):
+        self.data_dir = data_dir
+
+    def covers(self, dest: dict) -> bool:
+        return ostrovok_live.enabled()
+
+    def search(self, dest, check_in, nights, adults, children_ages, context):
+        return ostrovok_live.search(self.data_dir, dest, check_in, nights, adults, children_ages)
+
+
 class PartnerApiProvider:
     """Заглушка под партнёрский API Островка: поиск по региону на даты и данные отеля.
     Подключение = реализовать search() в формате каталога и выставить HOTELS_SOURCE=partner.
@@ -206,5 +226,6 @@ def chain(data_dir: Path, districts: dict[str, dict]) -> list[HotelProvider]:
     if source == "synthetic":
         return [SyntheticProvider()]
     if source == "partner":
-        return [PartnerApiProvider(), OsmDemoProvider(data_dir, districts), SyntheticProvider()]
-    return [OsmDemoProvider(data_dir, districts), SyntheticProvider()]
+        return [PartnerApiProvider(), OstrovokLiveProvider(data_dir), OsmDemoProvider(data_dir, districts),
+                SyntheticProvider()]
+    return [OstrovokLiveProvider(data_dir), OsmDemoProvider(data_dir, districts), SyntheticProvider()]

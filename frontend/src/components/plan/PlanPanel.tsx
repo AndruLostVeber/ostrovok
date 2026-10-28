@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Trip } from "../../hooks/useTrip";
 import { clock, day, rub } from "../../lib/format";
 import type { BundleCard, PostPurchaseKind } from "../../types";
+import { BookingLinks } from "../blocks/BundleComparison";
 import { BriefEditor } from "./BriefEditor";
 
 // add_transfer есть в API, но трансферы уже входят в каждый пакет — кнопку не показываем
@@ -61,6 +62,7 @@ function CartCard({ t }: { t: Trip }) {
       <h3><ShoppingBag size={16} /> Корзина</h3>
       <div className="cart__total"><span>{cart.bundle!.title}</span><b>{rub(cart.total_rub)}</b></div>
       <Itinerary bundle={cart.bundle!} />
+      <BookingLinks bundle={cart.bundle!} sessionId={t.sessionId} />
       <div className="cart__checks">
         {cart.checks.map((c) => (
           <span key={c.code} className={`check check--${c.status}`}>

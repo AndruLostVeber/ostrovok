@@ -54,6 +54,18 @@ CREATE TABLE IF NOT EXISTS calendar_prices (
     price_rub   INTEGER NOT NULL,
     PRIMARY KEY (origin, destination, depart_date)
 );
+
+-- живая выдача Островка (ostrovok_live.py): регион города и готовые отели на даты и состав
+CREATE TABLE IF NOT EXISTS hotel_regions (
+    destination TEXT    PRIMARY KEY,
+    region_id   INTEGER,
+    slug        TEXT
+);
+CREATE TABLE IF NOT EXISTS hotel_offers (
+    search_key TEXT PRIMARY KEY,
+    fetched_at TEXT NOT NULL,
+    hotels     TEXT NOT NULL
+);
 """
 
 
@@ -134,6 +146,35 @@ def load_calendar(conn: sqlite3.Connection, origin: str, destination: str, perio
                           WHERE origin = ? AND destination = ? AND depart_date LIKE ?""",
                        (origin, destination, f"{period}-%"))
     return {r["depart_date"]: r["price_rub"] for r in cur.fetchall()}
+
+
+def save_region(conn: sqlite3.Connection, destination: str, region: dict | None) -> None:
+    """None тоже запоминаем: города нет на Островке — не спрашиваем каждый раз."""
+    conn.execute("INSERT OR REPLACE INTO hotel_regions VALUES (?, ?, ?)",
+                 (destination, region and region["id"], region and region["slug"]))
+    conn.commit()
+
+
+def load_region(conn: sqlite3.Connection, destination: str) -> dict | None | bool:
+    """False — ещё не искали; None — искали, региона нет."""
+    row = conn.execute("SELECT region_id, slug FROM hotel_regions WHERE destination = ?", (destination,)).fetchone()
+    if not row:
+        return False
+    return {"id": row["region_id"], "slug": row["slug"]} if row["region_id"] else None
+
+
+def save_offers(conn: sqlite3.Connection, key: str, hotels: list[dict]) -> None:
+    conn.execute("INSERT OR REPLACE INTO hotel_offers VALUES (?, ?, ?)",
+                 (key, datetime.now().astimezone().isoformat(timespec="seconds"), json.dumps(hotels, ensure_ascii=False)))
+    conn.commit()
+
+
+def load_offers(conn: sqlite3.Connection, key: str, max_age_hours: int) -> tuple[list[dict], str] | None:
+    """Отели и когда получены; None — не искали или устарело."""
+    row = conn.execute("SELECT fetched_at, hotels FROM hotel_offers WHERE search_key = ?", (key,)).fetchone()
+    if not row or datetime.fromisoformat(row["fetched_at"]) < datetime.now().astimezone() - timedelta(hours=max_age_hours):
+        return None
+    return json.loads(row["hotels"]), row["fetched_at"]
 
 
 def segments(conn: sqlite3.Connection, origin: str, destination: str, day: date,
