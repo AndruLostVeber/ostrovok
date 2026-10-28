@@ -28,3 +28,11 @@ def test_url_query_is_not_decoded_as_html_entities():
     assert clean_text(url)==url
     assert clean_tree({'booking_url':url})=={'booking_url':url}
     assert clean_tree({'booking_url':'https://aviasales.ru/search?phone=+79991234567'})=={'booking_url':None}
+
+
+def test_default_url_allowlist_matches_project_domains(monkeypatch):
+    from common.sanitize import allowed_url
+    monkeypatch.delenv('GUARDS_URL_ALLOWLIST', raising=False)
+    assert allowed_url('https://www.travelpayouts.com/search')
+    assert allowed_url('https://ostrovok.ru/hotel')
+    assert not allowed_url('https://www.booking.com/hotel')
