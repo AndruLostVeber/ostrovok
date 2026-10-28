@@ -546,7 +546,8 @@ async def destinations(gs: GraphState) -> GraphState:
 
     async with Tools(gs["trace"]) as tools:
         items, rejected_all, excluded = await search(tools)
-        if not items and "max_travel_hours" in brief["assumptions"]:
+        if (not items and "max_travel_hours" in brief["assumptions"]
+                and brief.get("sources", {}).get("max_travel_hours") != "user"):
             # лимит дороги агент принял сам (дети, пожилые) — он мягкий: снимаем его, а не условия пользователя
             limit = brief["max_travel_hours"]
             brief["max_travel_hours"] = None
@@ -1092,6 +1093,21 @@ async def options(gs: GraphState) -> GraphState:
     notes: list[dict] = []
     async with Tools(gs["trace"]) as tools:
         combos = await _combos_for(tools, brief, brief["date_from"])
+        if (not combos and not _hotel_only(brief) and brief.get("max_travel_hours")
+                and "max_travel_hours" in brief["assumptions"]
+                and brief.get("sources", {}).get("max_travel_hours") != "user"):
+            # Карточка направления может оценивать перелёт, а человек выбрать
+            # поезд. Сначала ищем короткую дорогу, затем ослабляем только своё
+            # допущение, если реальные плечи не дали ни одного пакета.
+            limit = brief["max_travel_hours"]
+            relaxed = await _combos_for(tools, dict(brief, max_travel_hours=None), brief["date_from"])
+            if relaxed:
+                combos = relaxed
+                brief["max_travel_hours"] = None
+                brief["assumptions"] = [a for a in brief["assumptions"] if a != "max_travel_hours"]
+                notes.append({"type": "notice", "level": "info",
+                              "text": f"Старался подобрать дорогу до {limit:.0f} ч, но таких состыкованных "
+                                      "вариантов нет — снял своё допущение и показываю более долгую дорогу."})
         started = time.perf_counter()
         picks = pick_bundles(combos, brief) if combos else None
         fit = None

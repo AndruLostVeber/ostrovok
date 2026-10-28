@@ -12,6 +12,7 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
+from check_source_cache import check_source_cache
 
 ROOT = Path(__file__).resolve().parents[2]
 MESSAGE = 'к морю в ноябре из Москвы на неделю вдвоём'
@@ -290,6 +291,7 @@ def main():
              ('optional_cards_and_family', lambda: optional_cards_and_family(compose)),
              ('actual_transport_and_nights', lambda: actual_transport_and_nights(compose)),
              ('concurrent_turns', lambda: concurrent_turns(compose)), ('mcp', lambda: mcp(compose))]
+    cases.append(('external_source_cache', lambda: check_source_cache(compose.project)))
     cases += [(name+'_down', lambda name=name: degradation(compose, name))
               for name in ('llm', 'redis', 'memory', 'guards', 'agent')]
     report = {'project': args.project, 'cases': []}
