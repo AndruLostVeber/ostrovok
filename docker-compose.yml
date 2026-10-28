@@ -108,6 +108,7 @@ services:
       LLM_SESSION_TOKENS: ${LLM_SESSION_TOKENS:-20000}
       LLM_REQUEST_TOKENS: ${LLM_REQUEST_TOKENS:-16384}
       LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
+      LLM_MAX_INPUT_BYTES: ${LLM_MAX_INPUT_BYTES:-65536}
       LLM_REQUEST_TIMEOUT_S: ${LLM_REQUEST_TIMEOUT_S:-40}
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=localhost:50053"]
@@ -120,6 +121,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       LLM_ADDR: llm:50053
       MEMORY_COMPACT_TIMEOUT_S: ${MEMORY_COMPACT_TIMEOUT_S:-3}
+      MEMORY_REDIS_PREFIX: ${MEMORY_REDIS_PREFIX:-stm:}
     depends_on:
       postgres: {condition: service_healthy}
       postgres-init: {condition: service_completed_successfully}
