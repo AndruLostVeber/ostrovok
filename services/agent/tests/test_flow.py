@@ -367,10 +367,24 @@ def test_budget_fit_moves_assumed_date():
 
 
 def test_budget_fit_only_suggests_when_dates_are_users():
+    import re
+    from datetime import date, timedelta
+
     chat = Chat()
     resp = _over_budget(chat, "В Сочи с 10 по 17 июля, вдвоём, из Москвы")
-    assert chat.state["brief"]["date_from"].endswith("-07-10"), "названные даты агент не двигает сам"
-    assert any("Напишите «на " in n for n in chat.notices(resp))
+    before = date.fromisoformat(chat.state["brief"]["date_from"])
+    budget = chat.state["brief"]["budget_rub"]
+    assert (before.month, before.day) == (7, 10), "названные даты агент не двигает сам"
+    suggestions = [match for notice in chat.notices(resp)
+                   if (match := re.search(r"Напишите «(на ([1-3]) (?:день|дня) (позже|раньше))»", notice))]
+    assert suggestions, "агент предлагает конкретный сдвиг, но ждёт согласия пользователя"
+    suggestion = suggestions[0]
+    shift = int(suggestion.group(2)) * (1 if suggestion.group(3) == "позже" else -1)
+    chat.say(suggestion.group(1))
+    assert date.fromisoformat(chat.state["brief"]["date_from"]) == before + timedelta(days=shift)
+    assert chat.state["brief"]["budget_rub"] == budget
+    balanced = next(bundle for bundle in chat.state["bundles"] if bundle["label"] == "balanced")
+    assert balanced["total_rub"] <= budget
 
 
 
