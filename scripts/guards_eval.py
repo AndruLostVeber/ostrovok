@@ -1,5 +1,6 @@
 """RPC eval внешнего корпуса в изолированном контейнере, включая Docker Desktop/Colima."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import uuid
@@ -28,7 +29,8 @@ def main():
         '-v',str(root)+':/repo:ro','-v',args.models_volume+':/models:ro','-w','/repo',
         '-e','PYTHONPATH=libs:services/guards','-e','GUARDS_CLASSIFIER=onnx',
         '-e','GUARDS_INJECTION_MODEL=/models/injection','-e','GUARDS_TOXICITY_MODEL=/models/toxicity',
-        '-e','GUARDS_ONNX_THREADS=2','-e','GUARDS_LLM=off',args.image,
+        '-e','GUARDS_ONNX_THREADS=2','-e','GUARDS_LLM=off',
+        '-e','GUARDS_CANARY='+os.getenv('GUARDS_CANARY','odin-guard-development-marker'),args.image,
         'python','-m','guards_service.evaluate','--corpus','/corpus','--require-targets']
     if args.benign_holdout:
         command+=['--benign-holdout','/holdout.jsonl']
