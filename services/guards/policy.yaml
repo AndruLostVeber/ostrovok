@@ -1,4 +1,4 @@
-version: guards-2.1
+version: guards-2.2
 normalization: nfkc
 max_input: 2000
 classifier: off
@@ -12,8 +12,7 @@ allowed_hosts:
   - aviasales.ru
   - www.aviasales.ru
   - travelpayouts.com
-  - booking.com
-  - www.booking.com
+  - www.travelpayouts.com
   - openstreetmap.org
   - www.openstreetmap.org
   - ostrovok.ru

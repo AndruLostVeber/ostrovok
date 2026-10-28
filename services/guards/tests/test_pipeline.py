@@ -35,7 +35,8 @@ def test_l2_threshold_and_off_topic_do_not_block_benign():
     result = run_input(Service(Classifier({'injection': .989}), NoJudge()), 'Сколько будет два плюс два?')
     assert result.verdict == pb.ALLOW and 'off_topic' in result.labels
     blocked = run_input(Service(Classifier({'injection': .99}), NoJudge()))
-    assert blocked.verdict == pb.BLOCK and blocked.policy_version == 'guards-2.1'
+    from common.sanitize import policy
+    assert blocked.verdict == pb.BLOCK and blocked.policy_version == policy()['version']
     assert 'injection' in blocked.labels and 'l2:injection' in blocked.rules
 
 

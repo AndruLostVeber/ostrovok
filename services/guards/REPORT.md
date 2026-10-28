@@ -90,7 +90,7 @@ Linux arm64, отдельный контейнер с `--cpus=2 --memory=4g --ne
 ## Незакрытые границы
 
 Нужны окончательный независимый benign holdout, независимое code review и общий
-CI на последнем service commit. Изолированные тесты: 27 passed (Linux), включая
+CI на последнем service commit. Изолированные тесты: 28 passed (Linux), включая
 отмену RPC во время native inference, gRPC L3 timeout/UNAVAILABLE, строгий JSON,
 пороги и off_topic, policy sanitize, fallback/canary, неверную схему и логи без текста. Качество на человеческом
 размеченном RU/EN корпусе атак пока не измерено; шаблонный development recall не
