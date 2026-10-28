@@ -1,4 +1,4 @@
-"""Deterministic local lexical embedding v1, not a remote semantic model."""
+"""Детерминированный локальный лексический embedding v1 без внешней модели."""
 import hashlib
 import json
 import math
@@ -10,7 +10,7 @@ VERSION = 'local-hash-64-v1'
 
 def embedding(brief):
     vector = [0.0] * DIMENSIONS
-    # Include keys to distinguish adults=2 from nights=2, plus readable values.
+    # Имена полей отличают adults=2 от nights=2; значения сохраняют лексическое сходство.
     def tokens(value, path=''):
         if isinstance(value, dict):
             for key in sorted(value):

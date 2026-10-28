@@ -73,3 +73,5 @@ Raw text, payload, SQL-параметры и секреты не логирую�
 Результаты до координационного rebase: **14 memory-тестов** и весь baseline+memory **318 passed in 16.46s**. Production Docker image собран; health SERVING, 15 Append → compact, Profile двух сессий, SimilarTrips, Reset и Forget прошли через сетевой gRPC без внешнего LLM и ключей. Реальный провайдер LLM не проверялся; контракт compact подтверждён gRPC stub, таймаут и fallback покрыты.
 
 Самокритика и исправления: закрыт обгон старого inbox при восстановлении Redis; generation Context закрыла окно старого кэша после Reset outage; compact ограничен четырьмя задачами; ошибки RPC не раскрывают исходный SQL. Контрактные файлы, чужие схемы, main, теги и корпус атак трек не меняет.
+
+Ревью координатора: фоновые compact-вызовы передают user_id/session_id и trace metadata, чтобы квоты и наблюдаемость не смешивали пользователей в анонимную группу. Регрессия проверяет поля RPC и заголовки на реальном gRPC stub.

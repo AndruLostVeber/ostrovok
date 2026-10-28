@@ -1,4 +1,4 @@
-"""gRPC memory boundary: durable ACK, Redis STM and PostgreSQL LTM."""
+"""gRPC памяти: durable ACK, Redis STM и PostgreSQL LTM."""
 import asyncio
 import json
 import os
@@ -50,9 +50,9 @@ class Service(rpc.MemoryServicer):
         try:
             await asyncio.to_thread(self.repository.deliver, event_id, self.stm)
         except Exception:
-            pass  # Durable inbox retries, no raw message/error is logged.
+            pass  # Inbox повторит доставку; сырой текст и исключение в лог не пишутся.
 
-    async def _compact(self, sid, generation):
+    async def _compact(self, sid, generation, user_id=""):
         snapshot = None
         try:
             snapshot = await asyncio.to_thread(self.stm.begin_compact, sid, generation, self.compact_timeout)
@@ -60,7 +60,7 @@ class Service(rpc.MemoryServicer):
                 await asyncio.to_thread(self.repository.compact_finished, sid, generation, self.stm)
                 return
             token, previous, story = snapshot
-            summary = await summarize(previous, story, sid, self.compact_timeout)
+            summary = await summarize(previous, story, sid, self.compact_timeout, user_id=user_id)
             remaining = await asyncio.to_thread(self.stm.commit_compact, sid, generation, token, len(story), summary)
             if remaining == 0:
                 await asyncio.to_thread(self.repository.compact_finished, sid, generation, self.stm)
@@ -77,12 +77,12 @@ class Service(rpc.MemoryServicer):
         for event_id in await asyncio.to_thread(self.repository.pending):
             await self._deliver(event_id)
         self._compactors = {sid: task for sid, task in self._compactors.items() if not task.done()}
-        for sid, generation in await asyncio.to_thread(self.repository.compact_candidates):
+        for sid, generation, user_id in await asyncio.to_thread(self.repository.compact_candidates):
             if len(self._compactors) >= 4:
                 break
             current = self._compactors.get(sid)
             if current is None or current.done():
-                self._compactors[sid] = asyncio.create_task(self._compact(sid, generation))
+                self._compactors[sid] = asyncio.create_task(self._compact(sid, generation, user_id))
         self._compactors = {sid: task for sid, task in self._compactors.items() if not task.done()}
 
     async def _maintenance(self):
@@ -165,7 +165,7 @@ class Service(rpc.MemoryServicer):
             await asyncio.to_thread(self.repository.forget, request.user_id, self.stm)
             return pb.Ack(ok=True)
         except Exception:
-            # Erasure requires both stores. No success is reported while Redis is down.
+            # Удаление требует обоих хранилищ; при отказе Redis успех не подтверждается.
             return pb.Ack(ok=False)
 
     async def Reset(self, request, context):

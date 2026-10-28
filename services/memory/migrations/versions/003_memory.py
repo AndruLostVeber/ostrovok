@@ -1,4 +1,4 @@
-"""STM delivery state and relational LTM; vector extension is owned by bootstrap."""
+"""Доставка STM и реляционная LTM; расширение vector устанавливает bootstrap."""
 from alembic import op
 revision = 'memory_003'
 down_revision = 'memory_002'

@@ -1,4 +1,4 @@
-"""Redis STM: atomic deduplication/eviction and generation-fenced asynchronous compact."""
+"""Redis STM: атомарная дедупликация и вытеснение, асинхронный compact с generation fence."""
 import json
 import os
 import uuid
@@ -76,7 +76,7 @@ class STM:
         if keys:
             self.client.delete(*keys)
         else:
-            self.client.ping()  # No false erasure success while cache availability is unknown.
+            self.client.ping()  # Не подтверждать полное удаление при неизвестной доступности Redis.
 
     def pending(self, sid):
         return self.client.llen(self.keys(sid)[3])

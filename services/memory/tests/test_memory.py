@@ -115,6 +115,10 @@ def test_compact_is_async_and_reset_fences_inflight_llm(stm, monkeypatch):
     entered, release = threading.Event(), threading.Event()
     def slow(request, context):
         assert request.task == 'compact' and request.schema_version == '1'
+        assert request.session_id == 'async' and request.user_id == 'u-memory'
+        headers = dict(context.invocation_metadata())
+        assert headers['session-id'] == 'async' and headers['user-id'] == 'u-memory'
+        assert headers['trace-id'].startswith('compact-')
         entered.set()
         release.wait(5)
         return llm_pb2.Completion(text='Старая сводка из вытесненной истории')

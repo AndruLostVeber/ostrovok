@@ -1,4 +1,4 @@
-"""Durable inbox and LTM. Redis delivery never holds a transaction over an LLM call."""
+"""Durable inbox и LTM. Транзакция доставки Redis не охватывает вызов LLM."""
 import json
 import os
 import uuid
@@ -109,12 +109,12 @@ class Repository:
     def _remember(c, payload):
         uid = payload.get('user_id')
         if not uid:
-            return  # Anonymous durable events do not create a shared anonymous profile.
+            return  # Анонимные события не создают общий профиль всех анонимных пользователей.
         Repository._user(c, uid)
         body = json.loads(payload.get('payload_json') or '{}')
         kind = {'select_destination': 'chose', 'select_bundle': 'chose', 'checkout': 'chose'}.get(payload.get('kind'), payload.get('kind'))
         if kind not in {'chose', 'rejected', 'edited', 'asked'}:
-            return  # Old durable envelopes remain accepted without inventing a preference.
+            return  # Старые события принимаются без выдуманного предпочтения.
         event_id = payload['event_id']
         accepted = c.execute(text("""INSERT INTO memory.preference_events(id,event_id,user_id,kind,payload)
             VALUES(:id,:event,:uid,:kind,CAST(:payload AS jsonb)) ON CONFLICT(event_id) DO NOTHING RETURNING id"""),
@@ -151,7 +151,7 @@ class Repository:
         if status in {'ordered', 'closed'}:
             events = [(r.kind, r.payload) for r in c.execute(text('SELECT kind,payload FROM memory.preference_events WHERE user_id=:uid ORDER BY at,id'), {'uid': uid})]
             derived = profile_from_events(events)
-            # A historical envelope with no brief must not erase known profile values.
+            # Историческое событие без brief не стирает известные значения профиля.
             c.execute(text("""INSERT INTO memory.profiles(user_id,data) VALUES(:uid,CAST(:data AS jsonb))
                 ON CONFLICT(user_id) DO UPDATE SET data=memory.profiles.data || EXCLUDED.data,updated_at=now()"""), {'uid': uid, 'data': encoded(derived)})
 
@@ -206,7 +206,7 @@ class Repository:
             row = c.execute(text('SELECT * FROM memory.inbox WHERE event_id=:id AND processed_at IS NULL FOR UPDATE'), {'id': event_id}).mappings().first()
             if row is None:
                 return
-            # Do not let a fresh fast-path Append overtake an older durable retry.
+            # Новый Append не обгоняет отложенную доставку более старого события.
             if sid:
                 first = c.execute(text('SELECT event_id FROM memory.inbox WHERE session_id=:sid AND processed_at IS NULL ORDER BY seq LIMIT 1'), {'sid': sid}).scalar_one_or_none()
                 if first != event_id:
@@ -225,7 +225,7 @@ class Repository:
 
     def compact_candidates(self):
         with self.transaction() as c:
-            return [(r.session_id, r.generation) for r in c.execute(text('SELECT session_id,generation FROM memory.stm_sessions WHERE needs_compact ORDER BY session_id LIMIT 50'))]
+            return [(r.session_id, r.generation, r.user_id or "") for r in c.execute(text('SELECT session_id,generation,user_id FROM memory.stm_sessions WHERE needs_compact ORDER BY session_id LIMIT 50'))]
 
     def compact_finished(self, sid, generation, stm):
         with self.transaction() as c:
@@ -249,7 +249,7 @@ class Repository:
         with self.transaction() as c:
             lock(c, 'user:'+uid)
             sessions = [r[0] for r in c.execute(text('SELECT session_id FROM memory.stm_sessions WHERE user_id=:uid ORDER BY session_id'), {'uid': uid})]
-            # Lock order matches Append/Remember. No compactor can resurrect removed keys (generation CAS).
+            # Порядок блокировок совпадает с Append/Remember; generation CAS не даёт вернуть удалённые ключи.
             for sid in sessions:
                 lock(c, 'session:'+sid)
             stm.forget(sessions)  # If Redis is unavailable rollback: caller receives no false erasure ACK.
