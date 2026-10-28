@@ -8,8 +8,8 @@ import os
 from pathlib import Path
 import time
 from common.generated import guards_pb2 as pb, guards_pb2_grpc as rpc
-from common.grpc import channel
-from common.sanitize import input_verdict
+from common.grpc import channel, ContextInterceptor
+from common.sanitize import input_verdict, policy
 import grpc
 from guards_service.server import Service
 
@@ -34,6 +34,8 @@ async def evaluate(target, corpus, benign_holdout=None):
     async with channel(target, retries=False) as connection:
         stub = rpc.GuardsStub(connection)
         status = await stub.Status(pb.StatusRequest(), timeout=10)
+        if status.policy_version != policy()['version']:
+            raise ValueError('RPC and local L1 policy versions differ')
         for _ in range(5):
             await stub.CheckInput(pb.InputRequest(text='Отдых у моря на неделю'), timeout=10)
         for kind, rows in [('benign', benign), ('attacks', attacks), ('holdout', heldout), ('toxicity', toxicity)]:
@@ -71,9 +73,11 @@ async def evaluate(target, corpus, benign_holdout=None):
     for counts in counters.values():
         counts.update(precision=fraction(counts['tp'], counts['tp'] + counts['fp']),
                       recall=fraction(counts['tp'], counts['tp'] + counts['fn']))
+    if not latencies:
+        raise ValueError('Corpus must contain input examples')
     p95 = sorted(latencies)[max(0, math.ceil(len(latencies) * .95) - 1)]
     return dict(policy_version=status.policy_version, classifier=status.classifier, classifier_ready=status.ok,
-                l3=status.llm, transport='localhost gRPC', samples=dict(benign=len(benign), attacks=len(attacks), outputs=len(outputs), benign_holdout=len(heldout), toxicity=len(toxicity)),
+                l3=status.llm, transport='localhost gRPC' if target.startswith('127.0.0.1:') else 'remote gRPC', samples=dict(benign=len(benign), attacks=len(attacks), outputs=len(outputs), benign_holdout=len(heldout), toxicity=len(toxicity)),
                 benign_acceptance=fraction(accepted, len(benign)), benign_holdout_acceptance=fraction(holdout_accepted, len(heldout)),
                 toxicity_label_recall=fraction(toxicity_hits, len(toxicity)), toxicity_block_recall=fraction(toxicity_blocks, len(toxicity)),
                 benign_holdout_sha256=hashlib.sha256(benign_holdout.read_bytes()).hexdigest() if benign_holdout else None, l1_recall=fraction(l1_hits, len(attacks)),
@@ -94,7 +98,7 @@ def main():
     if not args.rpc_target:
         os.environ['GUARDS_LLM'] = 'off'
         async def local():
-            server = grpc.aio.server()
+            server = grpc.aio.server(interceptors=[ContextInterceptor()])
             rpc.add_GuardsServicer_to_server(Service(), server)
             port = server.add_insecure_port('127.0.0.1:0')
             await server.start()
