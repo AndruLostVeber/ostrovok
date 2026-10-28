@@ -99,6 +99,9 @@ def refresh(data_dir: Path, origin: str, destination: str, day: date) -> None:
     with _lock:
         if offer_store.fetched_recently(conn, origin, destination, period, MAX_AGE_HOURS):
             return
+    # Рейтинг внутри хода кэшируется; соседний prefetch worker уже мог открыть breaker.
+    if offer_store.circuit_open('travelpayouts','flight',conn):
+        return
     import time
     started = time.monotonic()
     with network.measured() as metrics:
@@ -117,7 +120,7 @@ def refresh(data_dir: Path, origin: str, destination: str, day: date) -> None:
 
 def prefetch(data_dir: Path, routes: list[tuple[str, str, date]]) -> None:
     """Рейсы для экрана направлений — параллельно, как календарь цен."""
-    if not live_enabled():
+    if not live_enabled() or offer_store.circuit_open('travelpayouts','flight',_store(data_dir)):
         return
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         jobs = [pool.submit(contextvars.copy_context().run,refresh,data_dir,*route) for route in set(routes)]

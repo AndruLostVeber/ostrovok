@@ -124,15 +124,19 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
 
     day = date.fromisoformat(date_out) if date_out else _default_day(month)
     air_job = None
-    if origin and flights.source() != "synthetic":
-        # цены Aviasales на месяц туда и обратно — разом и параллельно, а не по запросу на направление
-        air = aviasales_live.airport
-        routes = [r for d in destinations().values() for r in (
-            (air(origin), air(d), day), (air(d), air(origin), day + timedelta(days=nights)))]
-        # с токеном Travelpayouts — ещё и конкретные рейсы с ссылками на билеты, тоже параллельно
-        ctx = contextvars.copy_context()
-        air_job = threading.Thread(target=lambda:ctx.run(flights.prefetch,DATA_DIR,routes))
-        air_job.start()
+    if origin and flights.live_enabled():
+        # Prefetch — тот же план, что и интерактивный поиск, а не обход ranking/breaker.
+        air=aviasales_live.airport
+        routes=[]
+        for dest in destinations().values():
+            for src,dst,journey_day in ((origin,dest,day),(dest,origin,day+timedelta(days=nights))):
+                planned=sources.plan_sources('flight',dst,src)
+                if any(item.id=='travelpayouts' for item in planned):
+                    routes.append((air(src),air(dst),journey_day))
+        if routes:
+            ctx=contextvars.copy_context()
+            air_job=threading.Thread(target=lambda:ctx.run(flights.prefetch,DATA_DIR,routes))
+            air_job.start()
     if air_job:
         air_job.join()
     # отели Островка: на карточках — только то, что уже в кэше; показанные города дозапрашиваем в фоне
