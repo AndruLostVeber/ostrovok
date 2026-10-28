@@ -87,3 +87,23 @@ def test_transition_http_refreshes_llm_in_each_request(monkeypatch):
             assert result.status_code == 200
             assert result.json()['llm_mode'] == 'gigachat'
             assert stub.calls['Complete'] >= 1
+
+
+def test_slow_llm_leaves_time_for_rules_and_final(monkeypatch):
+    import time
+    from common.generated import llm_pb2
+    def slow(request,context):
+        time.sleep(.7)
+        return llm_pb2.Completion(text='{}')
+    stub = LlmStub(Status=llm_pb2.StatusResponse(provider='gigachat',ok=True),Complete=slow)
+    with running_stub(stub) as llm,running_stub(ParsingStub()) as parsing:
+        monkeypatch.setenv('LLM_ADDR',llm);monkeypatch.setenv('PARSING_ADDR',parsing)
+        with running_service(rpc.add_AgentServicer_to_server,Service()) as target:
+            async def scenario():
+                async with channel(target) as connection:
+                    events = [event async for event in rpc.AgentStub(connection).TurnStream(pb.TurnRequest(session_id='s',
+                        state_json=TripState().model_dump_json(),event_json='{"kind":"message","text":"из Москвы"}',
+                        schema_version=SCHEMA_VERSION),timeout=.5)]
+                    assert events[-1].HasField('final')
+                    assert json.loads(events[-1].final.state_json)['brief']['origin_city']=='MOW'
+            asyncio.run(scenario())

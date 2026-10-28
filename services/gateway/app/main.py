@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app import agent_client, mock_agent
 from app.store import STORE, now
 
+from common.grpc import call_context
 from common.logging import configure
 configure()
 log = logging.getLogger("backend")
@@ -89,6 +90,11 @@ async def _ask_agent(request: dict) -> dict:
 
 
 async def _turn(session: dict, event: dict) -> dict:
+    with call_context(session['id'],uuid.uuid4().hex,remaining=float(os.getenv('TURN_DEADLINE_S','25'))):
+        return await _perform_turn(session,event)
+
+
+async def _perform_turn(session: dict, event: dict) -> dict:
     """Один ход: агент (или мок) → сохранить состояние и сообщения."""
     request = {"session_id": session["id"], "event": event, "state": session["state"],
                "history": [{"role": m["role"], "text": m["text"]} for m in session["messages"][-10:]]}
@@ -173,10 +179,11 @@ def get_cart(session_id: str) -> dict:
 @app.post("/api/sessions/{session_id}/cart")
 async def add_to_cart(session_id: str, body: AddToCartRequest) -> dict:
     async with _session_locks[session_id]:
-        session = _session(session_id)
-        cart = await _put_in_cart(session, body.bundle_id)
-        STORE.save_session(session)
-        return cart
+        with call_context(session_id,uuid.uuid4().hex,remaining=float(os.getenv('TURN_DEADLINE_S','25'))):
+            session = _session(session_id)
+            cart = await _put_in_cart(session, body.bundle_id)
+            STORE.save_session(session)
+            return cart
 
 
 @app.post("/api/sessions/{session_id}/checkout", status_code=201)
