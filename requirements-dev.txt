@@ -1,0 +1,4 @@
+# Всё, что нужно для прогона тестов из корня репозитория: pytest ml/ mcp/ backend/
+-r ml/requirements-dev.txt
+-r mcp/requirements.txt
+-r backend/requirements.txt
