@@ -48,6 +48,16 @@ def _bundle_facts(b: dict) -> dict:
             return "нет данных"
         return "есть" if d.get("baggage") else "нет"
 
+    def flight_price(s: dict | None) -> str:
+        d = (s or {}).get("details") or {}
+        if not s:
+            return "добираетесь сами"
+        if d.get("source") == "aviasales":
+            return "настоящая: рейс из кэша Aviasales"
+        if d.get("source") == "aviasales_calendar":
+            return f"{d.get('price_note')}; время и авиакомпания — ориентир"
+        return "синтетическая"
+
     def seg(s: dict) -> str:
         d = s["details"]
         return (f"{s['start_at'][5:10]} {s['start_at'][11:16]} → {s['end_at'][11:16]}, в пути {d['duration_min'] // 60} ч "
@@ -56,6 +66,7 @@ def _bundle_facts(b: dict) -> dict:
 
     return {"вариант": b["title"], "цена_всего_руб": b["total_rub"], "отель": items["hotel"]["title"],
             "цена": "демо" if h.get("source") == "osm" else "синтетическая",
+            "цена_перелёта": flight_price(out),
             "рейтинг": h.get("rating") if h.get("rating") is not None else "оценок гостей в открытых данных нет",
             "питание": MEALS.get(h.get("meal"), h.get("meal")), "номер": h.get("room"),
             "до_пляжа_м": h.get("to_beach_m"), "до_подъёмника_м": h.get("to_lift_m"), "район": h.get("district"),
@@ -125,9 +136,17 @@ def _rule_answer(question: str, facts: dict) -> str:
     if re.search(r"отзыв|рейтинг|оценк", q) and variants:
         return ("Оценок гостей в открытых данных нет — не выдумываю их. Есть звёзды, если отель их указал в OpenStreetMap, "
                 "расстояние до моря или подъёмника и сайт отеля.")
-    if re.search(r"цен|стоим|дорог|реальн", q) and variants and any(v["цена"] == "демо" for v in variants):
-        return ("Отели настоящие, из OpenStreetMap, а цены и наличие — демо: открытых данных о них нет. "
-                "При подключении к инвентарю Островка на их место встанут настоящие.")
+    if re.search(r"цен|стоим|дорог|реальн", q) and variants and (
+            any(v["цена"] == "демо" for v in variants) or any("Aviasales" in v["цена_перелёта"] for v in variants)):
+        parts = []
+        if any("Aviasales" in v["цена_перелёта"] for v in variants):
+            parts.append("Цены перелётов — с Aviasales: минимальная цена на вашу дату, у самого дешёвого рейса она "
+                         "ровно такая, остальные — оценка за более удобное время. Кнопка «Посмотреть билеты» "
+                         "откроет поиск на эту дату.")
+        if any(v["цена"] == "демо" for v in variants):
+            parts.append("Отели настоящие, из OpenStreetMap, а цены и наличие — демо: открытых данных о них нет. "
+                         "При подключении к инвентарю Островка на их место встанут настоящие.")
+        return " ".join(parts)
     if re.search(r"багаж|чемодан", q) and variants:
         def _bag(leg: str) -> str:
             if "багаж нет данных" in leg:  # настоящий рейс: признака багажа в источнике нет

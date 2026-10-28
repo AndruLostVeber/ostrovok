@@ -475,7 +475,7 @@ def _item(kind: str, ref_id: str, title: str, start: str, end: str, price: int, 
 
 
 # что ещё знаем про настоящий рейс из Aviasales — витрина показывает перевозчика и ссылку на билет
-SEGMENT_EXTRA = ("source", "carrier", "booking_url", "found_at", "demo_fields")
+SEGMENT_EXTRA = ("source", "carrier", "booking_url", "found_at", "demo_fields", "price_note")
 
 
 def _segment_details(seg: dict) -> dict:

@@ -2,7 +2,11 @@
 
 - AviasalesProvider — настоящие цены из кэша Travelpayouts, сложенные в БД (flight_store.py,
   наполняет data/build_flights.py). Сеть во время работы не нужна.
+- календарь Aviasales (aviasales_live.py) — без токена, минимальная цена на дату; генератор даёт
+  время и слоты, а цену самого дешёвого слота ставит ровно по календарю.
 - синтетика — генератор в catalog.py, он же запасной путь для маршрутов и дат без данных.
+
+Ссылка «Посмотреть билеты» (booking_url) есть у каждого рейса: на билет из кэша или на поиск по дате.
 
 Выбор — переменная FLIGHTS_SOURCE:
   auto (по умолчанию) — реальные там, где собраны, иначе генератор;
@@ -20,7 +24,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import flight_store
+from travel_mcp import aviasales_live, flight_store
 
 log = logging.getLogger("travel_mcp.flights")
 _conn: sqlite3.Connection | None = None
@@ -71,7 +75,7 @@ def _duration(row: dict, fallback_min: int) -> int:
 SEARCH_HOST = "https://www.aviasales.ru"
 
 
-def booking_url(row: dict, src: dict, dst: dict, day: date) -> str | None:
+def booking_url(row: dict, src: dict, dst: dict, day: date, adults: int = 1) -> str:
     """Ссылка на конкретный билет. API отдаёт относительный путь; если его нет — поиск по маршруту и дате.
 
     AVIASALES_MARKER — партнёрский маркер; без него ссылка всё равно рабочая.
@@ -82,8 +86,8 @@ def booking_url(row: dict, src: dict, dst: dict, day: date) -> str | None:
     elif link:
         url = SEARCH_HOST + ("" if link.startswith("/") else "/") + link
     else:
-        # формат поиска Aviasales: ORIGIN + ДДММ + DEST + число пассажиров
-        url = f"{SEARCH_HOST}/search/{src['id']}{day:%d%m}{dst['id']}1"
+        # формат поиска Aviasales: ORIGIN + ДДММ + DEST + число взрослых; у Поляны и Шерегеша — их аэропорты
+        url = f"{SEARCH_HOST}/search/{aviasales_live.airport(src)}{day:%d%m}{aviasales_live.airport(dst)}{max(1, adults)}"
     marker = os.getenv("AVIASALES_MARKER", "").strip()
     if marker and "marker=" not in url:
         url += ("&" if "?" in url else "?") + f"marker={marker}"
@@ -132,6 +136,6 @@ def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
             "source": "aviasales",
             "demo_fields": ["baggage"],
             "found_at": row.get("found_at"),
-            "booking_url": booking_url(row, src, dst, day),
+            "booking_url": booking_url(row, src, dst, day, int(pax)),
         })
     return out
