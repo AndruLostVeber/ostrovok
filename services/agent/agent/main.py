@@ -4,7 +4,11 @@ import logging
 
 from fastapi import FastAPI
 
-from agent import checks, llm
+from agent import checks, llm, prompts, hints
+from common.grpc import session_id
+from agent.summary import trip_summary
+from agent.graph import _merge
+from agent.schemas import TripBrief
 from agent.graph import GRAPH
 from agent.schemas import (AgentTurnRequest, AgentTurnResponse, LlmStatus, TripState, ValidateRequest,
                            ValidateResponse)
@@ -31,17 +35,41 @@ def health() -> dict:
 
 
 async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
+    session_id.set(req.session_id)
     initial = {"state": req.state.model_dump(), "event": req.event.model_dump(), "messages": [], "trace": TraceBuffer(on_step),
                "next": "", "replan": False, "history": [h.model_dump() for h in req.history], "notes": [],
                "want": None, "guess": None, "exclude_names": [], "question": None}
+    brief = initial["state"]["brief"]
+    if initial["state"]["stage"] != "brief" and not brief.get("sources"):
+        brief["sources"] = {"adults": "user", "trip_type": "user"}
+    profile = req.profile.get("preferences", req.profile.get("brief", req.profile))
+    if isinstance(profile, dict):
+        for key in ("origin_city", "adults", "children_ages", "pets", "budget_rub", "trip_type", "interests", "transport_mode", "visas"):
+            if key not in profile or key in brief.get("sources", {}):
+                continue
+            default = TripBrief().model_dump().get(key)
+            if brief.get(key) not in (None, default, []):
+                continue
+            try:
+                value = TripBrief.model_validate({key: profile[key]}).model_dump()[key]
+            except ValueError:
+                continue
+            if key == "interests":
+                value = hints.clean(value)
+            _merge(brief, {key: value}, source="profile")
     try:
-        result = await GRAPH.ainvoke(initial)
+        with prompts.turn_context({**req.context, "history": initial["history"]}):
+            result = await GRAPH.ainvoke(initial)
         if result["notes"] and result["messages"]:
             result["messages"][0]["blocks"][:0] = [{"type": "notice", "level": "warn", "text": n}
                                                    for n in result["notes"]]
-    except Exception:
-        log.warning("ход завершился ошибкой")
+    except Exception as exc:
+        category = type(exc).__name__
+        log.warning("ход завершился ошибкой: %s", category)
+        initial["trace"].append({"node": "turn", "summary": f"Не удалось выполнить ход: {category}",
+                                 "status": "error", "duration_ms": 0})
         raise
+    result["state"]["summary"] = trip_summary(result["state"])
     return AgentTurnResponse(messages=result["messages"], state=TripState.model_validate(result["state"]),
                              trace=result["trace"], llm_mode=llm.mode())
 

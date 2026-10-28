@@ -119,7 +119,7 @@ def test_other_country_lifts_scope():
 def test_scope_cleared_from_panel():
     chat = Chat()
     chat.say("В Турцию в июле из Москвы на неделю вдвоём")
-    resp = chat.say(action={"type": "update_brief", "patch": {"destination_scope": None}})
+    resp = chat.say(action={"type": "update_brief", "patch": {"destination_scope": None, "trip_type": "any"}})
     assert {c["destination_id"] for c in chat.cards(resp)} - {"AYT", "IST"}
 
 
@@ -134,7 +134,7 @@ def test_hidden_interests_rank_destinations():
 
 def test_nightlife_lifts_party_places():
     chat = Chat()
-    top = chat.cards(chat.say("хочется тусовок и ночной жизни у моря в январе, из Москвы, неделя"))[0]
+    top = chat.cards(chat.say("хочется тусовок и ночной жизни у моря в январе, из Москвы, неделя, вдвоём"))[0]
     assert top["destination_id"] in {"HKT", "GOI", "DPS"}  # пляжные места с тегом nightlife
 
 
@@ -162,7 +162,7 @@ def test_date_without_month_sets_month(monkeypatch):
     from agent.understand import Result
 
     async def fake(text, brief, history):
-        return Result(patch={"origin_city": "MOW", "date_from": "2026-11-01", "nights": 2, "trip_type": "city"},
+        return Result(patch={"origin_city": "MOW", "date_from": "2026-11-01", "nights": 2, "trip_type": "city", "adults": 2},
                       destination="Казань", trace={"node": "parse", "tool": "llm", "summary": "", "status": "ok",
                                                    "duration_ms": 0})
 
@@ -219,9 +219,11 @@ def test_skip_survives_clarification():
     cards = [b for m in resp["messages"] for b in m["blocks"] if b["type"] == "question_card"]
     assert cards and chat.state["auto_pick"] == "comfort"
     answers = {"q_origin": "MOW", "q_month": "11", "q_nights": "7"}
-    for card in cards:
-        chat.say(action={"type": "answer_question", "question_id": card["question_id"],
-                         "option_ids": [answers[card["question_id"]]]})
+    answers["q_adults"] = "2"
+    while chat.state["stage"] == "brief":
+        for question_id in list(chat.state["pending_questions"]):
+            chat.say(action={"type": "answer_question", "question_id": question_id,
+                             "option_ids": [answers[question_id]]})
     assert chat.state["stage"] == "cart" and bundle_label(chat) == "comfort"
 
 
@@ -235,7 +237,7 @@ def test_pick_on_options_screen():
 
 def test_question_answers_from_facts_without_changes():
     chat = Chat()
-    chat.cards(chat.say("хочется тусовок у моря в январе, из Москвы, неделя"))
+    chat.cards(chat.say("хочется тусовок у моря в январе, из Москвы, неделя, вдвоём"))
     before = {k: v for k, v in chat.state.items()}
     resp = chat.say("а там шумно?")
     text = resp["messages"][0]["text"]
@@ -271,7 +273,7 @@ def test_replan_with_question_mark_is_still_replan():
 
 def test_assumed_travel_limit_is_soft():
     chat = Chat()
-    resp = chat.say("в марте на море без визы с двумя детьми 4 и 6 лет из Москвы на неделю")
+    resp = chat.say("в марте на море без визы с двумя детьми 4 и 6 лет, двое взрослых из Москвы на неделю")
     assert chat.cards(resp), "лимит, принятый агентом, не должен оставлять пустую выдачу"
     assert any("дорогу до 8 ч" in n for n in chat.notices(resp))
     assert chat.state["brief"]["max_travel_hours"] is None

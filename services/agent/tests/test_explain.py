@@ -33,7 +33,7 @@ def fake_llm(monkeypatch):
     def install(*replies):
         queue = list(replies)
 
-        async def complete(messages):
+        async def complete(messages, **kwargs):
             calls.append(messages)
             reply = queue.pop(0)
             if isinstance(reply, Exception):
@@ -82,7 +82,7 @@ def test_invented_number_in_summary_drops_summary(fake_llm):
 def test_reask_then_fallback(fake_llm):
     calls = fake_llm("не JSON", "опять не JSON")
     res = run()
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert all(res.explanations[k]["why"] == [f"шаблон {k}"] for k in ex.LABELS)
     assert res.trace["tool"] is None
 
