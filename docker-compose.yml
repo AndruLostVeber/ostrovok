@@ -9,6 +9,7 @@ x-python-health: &python-health
 services:
   web:
     build: ./frontend
+    platform: linux/amd64
     ports:
       - "${APP_PORT:-8080}:8080"
     depends_on:
@@ -23,6 +24,7 @@ services:
 
   backend:
     build: ./backend
+    platform: linux/amd64
     env_file:
       - path: .env
         required: false
@@ -41,6 +43,7 @@ services:
 
   agent:
     build: ./ml
+    platform: linux/amd64
     env_file:
       - path: .env
         required: false
@@ -59,6 +62,7 @@ services:
     build:
       context: .
       dockerfile: mcp/Dockerfile
+    platform: linux/amd64
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
       <<: *python-health

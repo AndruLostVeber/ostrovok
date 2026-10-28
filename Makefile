@@ -1,4 +1,4 @@
-.PHONY: up down logs dev mock climate examples contracts eval
+.PHONY: up down logs dev mock test climate examples contracts eval
 
 up:            ## всё одной командой, как у жюри
 	docker compose up --build
@@ -15,6 +15,10 @@ dev:           ## с открытыми портами 18000/18001/18002
 mock:          ## интерфейс на заготовках, без агента
 	AGENT_MODE=mock docker compose up --build
 
+test:          ## прогнать все тесты в одноразовом контейнере, локальный python не нужен
+	docker run --rm -v "$(PWD)":/repo:ro -w /repo python:3.12.15-slim-bookworm \
+		sh -c 'pip install -q -r requirements-dev.txt && python -m pytest -q -p no:cacheprovider'
+
 climate:       ## пересобрать климатические нормы из Open-Meteo
 	python data/build_climate.py
 
@@ -24,5 +28,5 @@ examples:      ## записать примеры ходов агента (ну�
 contracts:     ## проверить примеры по api/*.yaml
 	python scripts/check_contracts.py
 
-eval:          ## метрики агента на 25 запросах (нужен make dev и ключ GigaChat в окружении)
+eval:          ## метрики агента на 46 запросах (нужен make dev и ключ GigaChat в окружении)
 	python ml/eval/run_eval.py --mode both
