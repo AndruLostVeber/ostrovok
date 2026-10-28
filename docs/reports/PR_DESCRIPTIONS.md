@@ -1,6 +1,8 @@
-# Подготовленные описания PR фундамента
+# Описания PR фундамента
 
-PR пока не созданы: ветки не опубликованы. В main изменения не сливать до submission и S1–S4.
+Ветки опубликованы с прямого разрешения пользователя. Созданы draft PR [#1](https://github.com/AndruLostVeber/ostrovok/pull/1),
+[#2](https://github.com/AndruLostVeber/ostrovok/pull/2), [#3](https://github.com/AndruLostVeber/ostrovok/pull/3).
+В main изменения не сливать до submission и S1–S4.
 
 ## core/1.1-services → main
 
@@ -39,5 +41,5 @@ Nginx повторно разрешает DNS после смены IP Gateway.
 SSE commit-order/restart, PII, отказы guards/memory и доставка outbox после восстановления.
 STM/LTM, L2/L3/facts/canary, расширенные правила агента и UI остаются треками фазы2.
 
-После публикации stacked PR перед слиянием последовательно перебазировать цели на принятый main,
+Перед слиянием stacked PR последовательно перебазировать цели на принятый main,
 сохраняя порядок1.1→1.2→1.3. Это не разрешение обходить submission-gate.
