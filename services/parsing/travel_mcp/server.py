@@ -71,6 +71,9 @@ def get_visa_rule(country_code: str) -> dict:
 
 
 def main() -> None:
+    from pathlib import Path
+    from common.db import migrate
+    migrate(Path(__file__).resolve().parents[1], 'parsing')
     mcp.run(transport="http", host="0.0.0.0", port=int(os.getenv("MCP_PORT", "8002")), show_banner=False)
 
 

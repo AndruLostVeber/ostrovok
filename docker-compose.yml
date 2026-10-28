@@ -25,7 +25,7 @@ services:
       GUARDS_ADDR: guards:50055
       TURN_DEADLINE_S: ${TURN_DEADLINE_S:-25}
       TRANSPORT: ${TRANSPORT:-grpc}
-    volumes: ["gateway-data:/data"]
+      DATABASE_URL: postgresql+psycopg://gateway:${GATEWAY_DB_PASSWORD:-gateway-local}@postgres/odin?options=-csearch_path%3Dgateway,public
     depends_on:
       agent: {condition: service_healthy}
       postgres: {condition: service_healthy}
@@ -54,6 +54,7 @@ services:
       FLIGHTS_SOURCE: ${FLIGHTS_SOURCE:-auto}
       TRAVELPAYOUTS_LIVE: ${TRAVELPAYOUTS_LIVE:-off}
       AVIASALES_TOKEN: ${AVIASALES_TOKEN:-}
+      DATABASE_URL: postgresql+psycopg://parsing:${PARSING_DB_PASSWORD:-parsing-local}@postgres/odin?options=-csearch_path%3Dparsing,public
     depends_on:
       postgres: {condition: service_healthy}
     healthcheck:
@@ -78,6 +79,10 @@ services:
     restart: unless-stopped
   memory:
     build: {context: ., dockerfile: services/memory/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql+psycopg://memory:${MEMORY_DB_PASSWORD:-memory-local}@postgres/odin?options=-csearch_path%3Dmemory,public
+    depends_on:
+      postgres: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=localhost:50054"]
       <<: *health
@@ -94,7 +99,12 @@ services:
       POSTGRES_USER: odin
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odin-local}
       POSTGRES_DB: odin
-    volumes: ["pg-data:/var/lib/postgresql/data"]
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:-gateway-local}
+      PARSING_DB_PASSWORD: ${PARSING_DB_PASSWORD:-parsing-local}
+      MEMORY_DB_PASSWORD: ${MEMORY_DB_PASSWORD:-memory-local}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U odin -d odin"]
       <<: *health
@@ -112,8 +122,24 @@ services:
     environment:
       HOTELS_LIVE: "off"
       FLIGHTS_LIVE: "off"
+      DATABASE_URL: postgresql+psycopg://parsing:${PARSING_DB_PASSWORD:-parsing-local}@postgres/odin?options=-csearch_path%3Dparsing,public
+    depends_on:
+      postgres: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
+      <<: *health
+  postgres-test:
+    profiles: [test]
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: odin
+      POSTGRES_PASSWORD: test-local
+      POSTGRES_DB: odin_test
+    volumes:
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odin -d odin_test"]
       <<: *health
 volumes:
   gateway-data:

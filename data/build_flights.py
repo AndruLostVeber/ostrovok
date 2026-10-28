@@ -40,7 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services" / "parsing"))
 
-from travel_mcp import flight_store  # noqa: E402
+from travel_mcp import offer_store  # noqa: E402
 
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT / "data"))
 API = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates"
@@ -85,7 +85,7 @@ def _get(params: dict, token: str) -> dict:
 def _rows(payload: dict, origin: str, destination: str) -> list[dict]:
     if not payload.get("success", True):
         raise ApiError(f"API вернул ошибку: {payload.get('error')}")
-    return flight_store.rows_from_api(payload, origin, destination)
+    return offer_store.rows_from_api(payload, origin, destination)
 
 
 def fetch_route(token: str, origin: str, destination: str, month: str, limit: int) -> list[dict]:
@@ -120,18 +120,18 @@ def main() -> int:
     p.add_argument("--no-export", action="store_true", help="не перезаписывать JSON")
     args = p.parse_args()
 
-    conn = flight_store.connect(DATA_DIR)
+    conn = offer_store.connect(DATA_DIR)
 
     if args.stats:
-        s = flight_store.stats(conn)
+        s = offer_store.stats(conn)
         print(f"строк: {s.get('rows') or 0}, маршрутов: {s.get('routes') or 0}")
         print(f"даты: {s.get('first_day') or '—'} … {s.get('last_day') or '—'}")
         print(f"последний забор: {s.get('last_fetch') or '—'}")
-        print(f"БД: {flight_store.db_path(DATA_DIR)}")
+        print("БД: PostgreSQL, схема parsing")
         return 0
 
     if args.from_json:
-        n = flight_store.load_json(conn, DATA_DIR)
+        n = offer_store.load_json(conn, DATA_DIR)
         print(f"загружено строк из JSON: {n}")
         return 0
 
@@ -164,16 +164,16 @@ def main() -> int:
                     failed += 1
                     print(f"  {origin}→{destination} {month}: {e}", file=sys.stderr)
                     continue
-                n = flight_store.upsert(conn, rows)
-                flight_store.log_fetch(conn, origin, destination, month, n)
+                n = offer_store.upsert(conn, rows)
+                offer_store.log_fetch(conn, origin, destination, month, n)
                 total += n
                 print(f"  {origin}→{destination} {month}: {n} рейсов")
                 time.sleep(PAUSE_S)
 
     print(f"\nзаписано строк: {total}" + (f", маршрутов с ошибкой: {failed}" if failed else ""))
     if total and not args.no_export:
-        files = flight_store.export_json(conn, DATA_DIR)
-        print(f"выгружено файлов JSON: {len(files)} → data/{flight_store.JSON_DIR}/")
+        files = offer_store.export_json(conn, DATA_DIR)
+        print(f"выгружено файлов JSON: {len(files)} → data/{offer_store.JSON_DIR}/")
         print("закоммитьте их: тогда БД поднимется у жюри без сети")
     return 0
 

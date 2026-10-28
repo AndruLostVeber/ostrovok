@@ -1,0 +1,104 @@
+"""Одноразовый импорт прежних файлов. Источники открываются только для чтения."""
+import argparse
+import json
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
+from common.db import engine
+
+
+def rows(database, table):
+    exists = database.execute("select 1 from sqlite_master where type='table' and name=?",(table,)).fetchone()
+    return list(map(dict,database.execute('select * from '+table))) if exists else []
+
+
+def source(path):
+    path = Path(path).resolve()
+    # Импортируется остановленная база. immutable позволяет читать cold WAL-mode
+    # файл с read-only volume, не пытаясь создавать рядом -shm/-wal.
+    if Path(str(path)+'-wal').exists():
+        raise ValueError('остановите старый сервис и выполните WAL checkpoint перед импортом')
+    database = sqlite3.connect('file:'+quote(str(path))+'?mode=ro&immutable=1',uri=True)
+    database.row_factory = sqlite3.Row
+    return database
+
+
+def migrate_app(path, connection):
+    from app import models as m
+    from app.store import Store
+    counts = {}
+    with closing(source(path)) as old, connection.begin_nested():
+        old_sessions, old_messages, old_orders = rows(old,'sessions'), rows(old,'messages'), rows(old,'orders')
+        # Все JSON проверяются до первой записи.
+        for row in old_sessions:
+            row['state'] = json.loads(row['state'])
+            row['cart'] = json.loads(row['cart']) if row.get('cart') else None
+        for row in old_messages:
+            row['blocks'] = json.loads(row['blocks'])
+            row['trace'] = json.loads(row['trace']) if row.get('trace') else None
+        for row in old_orders:
+            row['data'] = json.loads(row['data'])
+        for row in old_sessions:
+            statement = insert(m.sessions).values(id=row['id'], state=row['state'], user_id=row.get('user_id'),
+                created_at=datetime.fromisoformat(row['created_at']), updated_at=datetime.fromisoformat(row['updated_at']))
+            connection.execute(statement.on_conflict_do_nothing(index_elements=['id']))
+            if row['cart']:
+                Store.save_cart(connection,{'id':row['id'],'cart':row['cart']})
+        for row in old_messages:
+            values = {key:row[key] for key in ['seq','id','session_id','role','text','blocks','trace']}
+            values['created_at'] = datetime.fromisoformat(row['created_at'])
+            connection.execute(insert(m.messages).values(**values).on_conflict_do_nothing(index_elements=['id']))
+        for row in old_orders:
+            connection.execute(insert(m.orders).values(id=row['id'],session_id=row['session_id'],data=row['data'],
+                created_at=datetime.fromisoformat(row['created_at'])).on_conflict_do_nothing(index_elements=['id']))
+        connection.execute(text("SELECT setval(pg_get_serial_sequence('gateway.messages','seq'), greatest(coalesce((SELECT max(seq) FROM gateway.messages),1),1), EXISTS(SELECT FROM gateway.messages))"))
+        counts = {'sessions':len(old_sessions),'messages':len(old_messages),'orders':len(old_orders)}
+    return counts
+
+
+def migrate_flights(path, store):
+    from travel_mcp import offer_store as offers
+    with closing(source(path)) as old:
+        prices = rows(old,'flight_prices')
+        for row in prices:
+            row.setdefault('link',None)
+        offers.upsert(store,prices)
+        for row in rows(old,'fetch_log'):
+            if row['period'].startswith('calendar:'):
+                period = row['period'].split(':',1)[1]
+                data = {item['depart_date']:item['price_rub'] for item in rows(old,'calendar_prices')
+                    if item['origin']==row['origin'] and item['destination']==row['destination'] and item['depart_date'].startswith(period)}
+                offers.save_calendar(store,row['origin'],row['destination'],period,data,row['fetched_at'])
+            else:
+                offers.log_fetch(store,row['origin'],row['destination'],row['period'],row['rows'],row['fetched_at'])
+        for row in rows(old,'hotel_regions'):
+            offers.save_region(store,row['destination'],{'id':row['region_id'],'slug':row['slug']} if row['region_id'] else None,
+                               datetime(1970,1,1,tzinfo=timezone.utc))
+        for row in rows(old,'hotel_offers'):
+            offers.save_offers(store,row['search_key'],json.loads(row['hotels']),row['fetched_at'])
+    return {'flights':len(prices)}
+
+
+def main():
+    import os
+    from travel_mcp import offer_store
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--app-db',type=Path)
+    parser.add_argument('--flights-db',type=Path)
+    args = parser.parse_args()
+    if args.app_db:
+        with engine(os.environ['GATEWAY_DATABASE_URL']).begin() as connection:
+            print(migrate_app(args.app_db,connection))
+    if args.flights_db:
+        with engine(os.environ['PARSING_DATABASE_URL']).begin() as connection:
+            store = offer_store.connect()
+            store.connection = connection
+            print(migrate_flights(args.flights_db,store))
+
+
+if __name__ == '__main__':
+    main()

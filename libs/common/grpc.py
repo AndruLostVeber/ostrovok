@@ -77,9 +77,11 @@ class ContextInterceptor(grpc.aio.ServerInterceptor):
             response_serializer=handler.response_serializer)
 
 
-async def serve(register, servicer, port):
+async def serve(register, servicer, port, readiness=None):
     from common.logging import configure
     configure()
+    if readiness:
+        await asyncio.to_thread(readiness)
     server = grpc.aio.server(interceptors=[ContextInterceptor()])
     register(servicer, server)
     checker = health.aio.HealthServicer()
@@ -87,7 +89,20 @@ async def serve(register, servicer, port):
     await checker.set("", health_pb2.HealthCheckResponse.SERVING)
     server.add_insecure_port(f"[::]:{port}")
     await server.start()
+    async def check_database():
+        while True:
+            try:
+                await asyncio.to_thread(readiness)
+                status = health_pb2.HealthCheckResponse.SERVING
+            except Exception:
+                status = health_pb2.HealthCheckResponse.NOT_SERVING
+            await checker.set("", status)
+            await asyncio.sleep(2)
+    check = asyncio.create_task(check_database()) if readiness else None
     try:
         await server.wait_for_termination()
     finally:
+        if check:
+            check.cancel()
+            await asyncio.gather(check, return_exceptions=True)
         await server.stop(3)

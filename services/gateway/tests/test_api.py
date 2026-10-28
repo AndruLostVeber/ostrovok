@@ -82,14 +82,13 @@ def test_unknown_bundle_404():
 
 
 def test_session_survives_restart(tmp_path):
-    path = str(tmp_path / "app.db")
-    first = Store(path)
+    first = Store()
     session = first.new_session()
     first.add_message(session, "user", "к морю")
     session["state"]["stage"] = "destinations"
     first.save_session(session)
 
-    second = Store(path)  # как после рестарта контейнера
+    second = Store()  # как после рестарта контейнера
     restored = second.get_session(session["id"])
     assert restored["state"]["stage"] == "destinations"
     assert restored["messages"][0]["text"] == "к морю"

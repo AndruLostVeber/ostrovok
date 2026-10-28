@@ -1,11 +1,11 @@
 """Живые цены отелей Островка без ключа: та же выдача, что сайт показывает на странице города.
 
-ostrovok.ru/api/site/multicomplete.json — регион города (один раз, навсегда в SQLite);
+ostrovok.ru/api/site/multicomplete.json — регион города (один раз, навсегда в PostgreSQL);
 ostrovok.ru/hotel/search/v2/site/serp — первая страница выдачи на даты и состав гостей: отель,
 звёзды, рейтинг, расстояние до пляжа, самый дешёвый тариф с питанием, условиями отмены и ценой за весь срок.
 Эндпоинты публичные, но не документированы — могут поменяться; тогда работают OSM и генератор.
 
-Один поиск — один запрос, результат в SQLite на 6 часов: повторный запрос и корзина видят
+Один поиск — один запрос, результат в PostgreSQL на 6 часов: повторный запрос и корзина видят
 те же отели и цены. Экран направлений в сеть не ходит (without_waiting): берёт только то, что уже
 в кэше, остальное считает по запасному поставщику, а показанные города дозапрашивает в фоне (prefetch),
 чтобы к выбору направления выдача была готова. Параллельно — не больше WORKERS запросов: на десятке
@@ -17,7 +17,7 @@ import contextvars
 import json
 import logging
 import os
-import sqlite3
+from sqlalchemy.exc import SQLAlchemyError
 import threading
 import urllib.error
 import urllib.parse
@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import flight_store
+from travel_mcp import offer_store
 
 log = logging.getLogger("travel_mcp.ostrovok_live")
 
@@ -45,11 +45,10 @@ SKIP_REGION_TYPES = ("Country", "Airport", "Point of Interest", "Street", "Railw
 PRICE_NOTE = "цена Островка на эти даты"
 
 _lock = threading.Lock()
-_memory: dict[str, list[dict] | None] = {}
 _pending: dict[str, Future] = {}  # поиски, которые prefetch ещё ведёт в фоне
 _pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="ostrovok")
 _no_wait = contextvars.ContextVar("ostrovok_no_wait", default=False)
-_conn: sqlite3.Connection | None = None
+_conn: offer_store.Store | None = None
 
 
 @contextmanager
@@ -67,13 +66,10 @@ def enabled() -> bool:
     return os.getenv("HOTELS_LIVE", "off").lower() not in ("off", "0", "false", "no")
 
 
-def _db(data_dir: Path) -> sqlite3.Connection | None:
+def _db(data_dir: Path) -> offer_store.Store | None:
     global _conn
     if _conn is None:
-        try:
-            _conn = flight_store.connect(data_dir)
-        except sqlite3.Error as e:
-            log.warning("отели Островка: БД недоступна (%s), держим только в памяти", e)
+        _conn = offer_store.connect(data_dir)
     return _conn
 
 
@@ -81,7 +77,6 @@ def reset_cache() -> None:
     """Для тестов: забыть память и подключение."""
     global _conn
     with _lock:
-        _memory.clear()
         _pending.clear()
         if _conn is not None:
             _conn.close()
@@ -118,7 +113,7 @@ def region(data_dir: Path, dest: dict) -> dict | None:
         return dest["ostrovok_region"]
     with _lock:
         conn = _db(data_dir)
-        known = flight_store.load_region(conn, dest["id"]) if conn else False
+        known = offer_store.load_region(conn, dest["id"]) if conn else False
     if known is not False:
         return known
     if not enabled():
@@ -128,7 +123,7 @@ def region(data_dir: Path, dest: dict) -> dict | None:
         return None
     with _lock:
         if conn:
-            flight_store.save_region(conn, dest["id"], found)
+            offer_store.save_region(conn, dest["id"], found)
     return found
 
 
@@ -240,8 +235,6 @@ def search(data_dir: Path, dest: dict, check_in: str, nights: int, adults: int,
     """Отели с ценами Островка из памяти, БД или сети. None — живых цен нет, берём следующего поставщика."""
     key = _key(dest["id"], check_in, nights, adults, children_ages)
     with _lock:
-        if key in _memory:
-            return _memory[key]
         running = _pending.get(key)
     if running is not None:
         if _no_wait.get():
@@ -257,7 +250,7 @@ def _search(data_dir: Path, dest: dict, check_in: str, nights: int, adults: int,
             children_ages: list[int], key: str, network: bool = True) -> list[dict] | None:
     with _lock:
         conn = _db(data_dir)
-        cached = flight_store.load_offers(conn, key, MAX_AGE_HOURS) if conn else None
+        cached = offer_store.load_offers(conn, key, MAX_AGE_HOURS) if conn else None
     hotels = None
     if cached is not None:
         hotels = cached[0]
@@ -268,12 +261,13 @@ def _search(data_dir: Path, dest: dict, check_in: str, nights: int, adults: int,
         if raw is not None:
             hotels = parse(raw, {**dest, "ostrovok_region": reg}, check_in, nights, adults, children_ages)
             with _lock:
-                if conn and hotels:
-                    flight_store.save_offers(conn, key, hotels)
+                if conn:
+                    offer_store.save_offers(conn, key, hotels)
+                    hotels = offer_store.load_offers(conn, key, MAX_AGE_HOURS)[0]
+    if hotels is None and conn is not None and network:
+        offer_store.log_error(conn,"ostrovok","hotel",key)
     if not hotels:  # сбой или пустая выдача — не «нет отелей»: отвечает OSM или генератор, в следующий раз спросим снова
         return None
-    with _lock:
-        _memory[key] = hotels
     return hotels
 
 
@@ -287,7 +281,7 @@ def prefetch(data_dir: Path, jobs: list[tuple[dict, str, int, int, list[int]]],
     with _lock:
         for job in jobs:
             key = _key(job[0]["id"], *job[1:])
-            if key in _memory or key in _pending:
+            if key in _pending:
                 continue
             fut = _pool.submit(_search, data_dir, *job, key)
             _pending[key] = fut

@@ -16,7 +16,5 @@ COPY api ./api
 COPY scripts/generate_proto.py ./scripts/generate_proto.py
 RUN python scripts/generate_proto.py && printf '#!/bin/sh\nexec python -m common.health_probe "$@"\n' > /usr/local/bin/grpc_health_probe && chmod +x /usr/local/bin/grpc_health_probe
 COPY services/gateway ./services/gateway
-RUN mkdir -p /data && chown app /data
-ENV DB_PATH=/data/app.db
 USER app
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "app.run"]

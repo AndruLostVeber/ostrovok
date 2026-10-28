@@ -4,7 +4,7 @@ tickets-api.aviasales.ru/search/prices/ribbon отдаёт минимальну�
 за одного взрослого, в одну сторону, эконом. Времени вылета и авиакомпании там нет: только цена.
 Эндпоинт публичный, но не документирован — может поменяться; тогда работаем на генераторе.
 
-Ходим в сеть один раз на маршрут и месяц, результат кладём в SQLite (flight_store, сутки).
+Ходим в сеть один раз на маршрут и месяц, результат кладём в PostgreSQL (offer_store, сутки).
 Для экрана направлений месяцы забираются параллельно (prefetch) — иначе первый ответ ждал бы
 десятки последовательных запросов. FLIGHTS_LIVE=off — не ходить в сеть (тесты, офлайн-демо).
 """
@@ -12,7 +12,7 @@ tickets-api.aviasales.ru/search/prices/ribbon отдаёт минимальну�
 import json
 import logging
 import os
-import sqlite3
+from sqlalchemy.exc import SQLAlchemyError
 import threading
 import urllib.error
 import urllib.parse
@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
-from travel_mcp import flight_store
+from travel_mcp import offer_store
 
 log = logging.getLogger("travel_mcp.aviasales_live")
 
@@ -32,8 +32,7 @@ MAX_AGE_HOURS = 24
 USER_AGENT = "odin-zapros/1.0 (hackathon prototype)"
 
 _lock = threading.Lock()
-_memory: dict[tuple[str, str, str], dict[str, int]] = {}  # (откуда, куда, ГГГГ-ММ) → {дата: цена}
-_conn: sqlite3.Connection | None = None
+_conn: offer_store.Store | None = None
 
 
 def enabled() -> bool:
@@ -49,13 +48,10 @@ def _period(day: date) -> str:
     return f"{day:%Y-%m}"
 
 
-def _db(data_dir: Path) -> sqlite3.Connection | None:
+def _db(data_dir: Path) -> offer_store.Store | None:
     global _conn
     if _conn is None:
-        try:
-            _conn = flight_store.connect(data_dir)
-        except sqlite3.Error as e:
-            log.warning("календарь цен: БД недоступна (%s), держим только в памяти", e)
+        _conn = offer_store.connect(data_dir)
     return _conn
 
 
@@ -63,7 +59,6 @@ def reset_cache() -> None:
     """Для тестов: забыть память и подключение."""
     global _conn
     with _lock:
-        _memory.clear()
         if _conn is not None:
             _conn.close()
         _conn = None
@@ -105,27 +100,24 @@ def month(data_dir: Path, origin: str, destination: str, period: str) -> dict[st
     """Цены месяца из памяти, БД или сети — по очереди. Пустой словарь — на маршрут цен нет."""
     key = (origin, destination, period)
     with _lock:
-        if key in _memory:
-            return _memory[key]
         conn = _db(data_dir)
-        cached = flight_store.load_calendar(conn, origin, destination, period, MAX_AGE_HOURS) if conn else None
+        cached = offer_store.load_calendar(conn, origin, destination, period, MAX_AGE_HOURS) if conn else None
     if cached is None and enabled():
         fetched = fetch_month(origin, destination, period)
         if fetched is not None:
             cached = fetched
             with _lock:
                 if conn:
-                    flight_store.save_calendar(conn, origin, destination, period, fetched)
-    with _lock:
-        _memory[key] = cached or {}
-        return _memory[key]
+                    offer_store.save_calendar(conn, origin, destination, period, fetched)
+                    cached = offer_store.load_calendar(conn, origin, destination, period, MAX_AGE_HOURS)
+    if cached is None and conn is not None and enabled():
+        offer_store.log_error(conn,"aviasales_calendar","calendar",offer_store.request_key(origin,destination,"calendar:"+period))
+    return cached if cached is not None else {}
 
 
 def prefetch(data_dir: Path, routes: list[tuple[str, str, date]]) -> None:
     """Забрать месяцы параллельно, чтобы следующие price() отвечали из памяти."""
     keys = {(o, d, _period(day)) for o, d, day in routes if o != d}
-    with _lock:
-        keys -= _memory.keys()
     if not keys:
         return
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:

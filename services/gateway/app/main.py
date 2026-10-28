@@ -127,6 +127,7 @@ async def _put_in_cart(session: dict, bundle_id: str) -> dict:
 
 @app.get("/health")
 def health() -> dict:
+    STORE.ping()
     return {"status": "ok"}
 
 
