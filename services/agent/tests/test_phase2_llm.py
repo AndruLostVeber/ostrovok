@@ -82,3 +82,26 @@ def test_provider_errors_keep_only_safe_categories(monkeypatch):
     explained = asyncio.run(explain.explain({}, {}, templates))
     assert 'private-provider-detail' not in json.dumps([parsed.trace, explained.trace])
     assert parsed.patch['month'] == 7
+
+
+def test_turn_failure_streams_safe_category_and_generic_error(monkeypatch):
+    from agent import main
+    class FailedGraph:
+        async def ainvoke(self, initial):
+            raise RuntimeError("private-turn-detail")
+    monkeypatch.setattr(main, "GRAPH", FailedGraph())
+    with running_stub(LlmStub()) as llm_target:
+        monkeypatch.setenv("LLM_ADDR", llm_target)
+        with running_service(agent_pb2_grpc.add_AgentServicer_to_server, Service()) as target:
+            async def scenario():
+                events = []
+                async with channel(target) as connection:
+                    with pytest.raises(grpc.aio.AioRpcError) as error:
+                        async for event in agent_pb2_grpc.AgentStub(connection).TurnStream(agent_pb2.TurnRequest(
+                                session_id="failure", state_json=TripState().model_dump_json(),
+                                event_json='{"kind":"start"}', schema_version="1"), timeout=3):
+                            events.append(event)
+                assert error.value.details() == "не удалось выполнить ход"
+                assert any(e.step.status == "error" and "RuntimeError" in e.step.summary for e in events)
+                assert "private-turn-detail" not in str(events) + error.value.details()
+            asyncio.run(scenario())

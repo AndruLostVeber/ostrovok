@@ -317,3 +317,10 @@ def test_llm_cannot_add_unmentioned_child_age(monkeypatch):
     monkeypatch.setattr(llm, "complete", complete)
     result = asyncio.run(understand.understand("в ноябре", {}, []))
     assert "children_ages" not in result.patch
+
+
+def test_children_ages_question_is_not_hidden_behind_three_other_questions():
+    result = chat("с двумя детьми")
+    cards = questions(result)
+    assert len(cards) <= 3 and "q_children" in [c["question_id"] for c in cards]
+    assert result["state"]["brief"]["children_ages"] == []

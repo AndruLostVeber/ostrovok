@@ -63,8 +63,11 @@ async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
         if result["notes"] and result["messages"]:
             result["messages"][0]["blocks"][:0] = [{"type": "notice", "level": "warn", "text": n}
                                                    for n in result["notes"]]
-    except Exception:
-        log.warning("ход завершился ошибкой")
+    except Exception as exc:
+        category = type(exc).__name__
+        log.warning("ход завершился ошибкой: %s", category)
+        initial["trace"].append({"node": "turn", "summary": f"Не удалось выполнить ход: {category}",
+                                 "status": "error", "duration_ms": 0})
         raise
     result["state"]["summary"] = trip_summary(result["state"])
     return AgentTurnResponse(messages=result["messages"], state=TripState.model_validate(result["state"]),

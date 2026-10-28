@@ -414,7 +414,11 @@ async def clarify(gs: GraphState) -> GraphState:
     started = time.perf_counter()
     st = gs["state"]
     brief = st["brief"]
-    cards = [_question(slot) for slot in brief["missing"][:3]]
+    slots = list(brief["missing"])
+    if brief.get("kids_unknown") and "children_ages" in slots:
+        slots.remove("children_ages")
+        slots.insert(0, "children_ages")
+    cards = [_question(slot) for slot in slots[:3]]
     st["pending_questions"] = [c["question_id"] for c in cards]
     st["stage"] = "brief"
     gs["messages"].append({"text": "Почти всё понятно. Ответьте на пару коротких вопросов — и подберу варианты.",
@@ -809,7 +813,14 @@ def pick_bundles(combos: list[dict], brief: dict) -> dict[str, dict]:
     shown = {c["out"]["kind"] for c in picks.values() if c.get("out")}
     if available == {"flight", "train"} and len(shown) < 2:
         missing = (available - shown).pop()
-        picks["balanced"] = max((c for c in combos if c["out"]["kind"] == missing), key=lambda c: c["score"])
+        pool = [c for c in combos if c["out"]["kind"] == missing]
+        balanced = max(_prefer(pool, for_kids, no_night, lambda c: not budget or c["total_rub"] <= budget,
+                              other_hotel(cheapest)), key=lambda c: c["score"])
+        rest = [c for c in combos if c is not cheapest and c is not balanced] or combos
+        better = [c for c in rest if c["comfort"] > balanced["comfort"]] or rest
+        comfort = max(_prefer(better, for_kids, no_night, no_warn, lambda c: not budget or c["total_rub"] <= budget * 1.3,
+                              other_hotel(cheapest, balanced)), key=lambda c: (c["comfort"], -c["total_rub"]))
+        picks.update(balanced=balanced, comfort=comfort)
     return picks
 
 
