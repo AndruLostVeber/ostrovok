@@ -20,7 +20,7 @@ from agent.understand import understand
 SLOT_BY_QUESTION = {"q_origin": "origin_city", "q_month": "month", "q_nights": "nights"}
 # смена этих полей меняет набор подходящих направлений — выбранное направление сбрасываем
 DESTINATION_KEYS = {"month", "origin_city", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours",
-                    "visa_free_only", "excluded_destinations"}
+                    "visa_free_only", "excluded_destinations", "destination_scope"}
 # пожелания про место (дайвинг, тусовки) меняют выбор направления; про пакет (всё включено) — только пакеты
 PLACE_INTERESTS = {"romantic", "nightlife", "diving", "quiet", "shopping", "food", "culture", "nature"}
 
@@ -134,10 +134,14 @@ async def apply_event(gs: GraphState) -> GraphState:
             gs["exclude_names"] += res.exclude
             brief["excluded_destinations"] = sorted(excluded)
             brief["destination_id"] = brief["wanted_destination"] = None
+            if res.change_destination:  # «другую страну» — названное место больше не держим
+                brief["destination_scope"] = None
+            elif res.destination:  # «в Египет, только не Шарм» — страна названа, город из неё убран
+                gs["want"] = brief["wanted_destination"] = brief["destination_scope"] = res.destination
         elif res.destination and not (picked and st["stage"] == "destinations"):
             # места нет на экране — узел направлений поищет его в каталоге. Запоминаем в брифе:
             # «В Сочи с 10 по 17 августа» без города вылета сначала уточнит его, и Сочи не должен потеряться
-            gs["want"] = brief["wanted_destination"] = res.destination
+            gs["want"] = brief["wanted_destination"] = brief["destination_scope"] = res.destination
             brief["destination_id"] = None
         current = next((d for d in st.get("destinations") or [] if d["destination_id"] == brief.get("destination_id")),
                        None)
@@ -362,23 +366,36 @@ async def destinations(gs: GraphState) -> GraphState:
                          "показываю те, что дальше.")
     found = {"items": items}
     brief["excluded_destinations"] = sorted(excluded)
-    if want := gs.get("want") or brief.get("wanted_destination"):
-        brief["wanted_destination"] = None  # место разобрано: выбрано, не подошло или его нет в каталоге
-        chosen = next((d for d in items if _name_hit(want, d)), None)
-        if chosen:  # «покажи лучше Дубай» — сразу собираем пакеты
-            brief["destination_id"] = chosen["destination_id"]
-            st["destinations"] = [_destination_card(chosen, items, brief)]
-            _step(gs, "destinations", f"выбрано по просьбе: {chosen['city']}", started)
-            gs["next"] = "options"
-            return gs
-        unfit = next((r for r in rejected_all if _name_hit(want, r)), None)
-        if unfit:
-            notes.append(f"{unfit['city']} сейчас не подходит: {unfit['reason']}. Вот что подходит под ваши условия.")
+    want = gs.get("want") or brief.get("wanted_destination")
+    brief["wanted_destination"] = None  # место разобрано: выбрано, не подошло или его нет в каталоге
+    scoped = False
+    if scope := brief.get("destination_scope"):
+        if any(_name_hit(scope, d) for d in items + rejected_all):
+            # «в Сочи», «в Турцию» — только этот город или города этой страны, чужие не подмешиваем
+            scoped = True
+            items = [d for d in items if _name_hit(scope, d)]
+            rejected_all = [r for r in rejected_all if _name_hit(scope, r)]
+            hit = (items + rejected_all)[0]
+            # «в Россию» → «Россия», «в Адлер» → «Сочи»: в панели условий — именем из каталога, не падежом
+            by_country = hit["country"].lower().startswith(scope.lower().replace("ё", "е")[:4])
+            brief["destination_scope"] = hit["country"] if by_country else hit["city"]
+            found = {"items": items}
         else:
-            notes.append(f"«{want[0].upper()}{want[1:]}» пока нет в каталоге — показываю, что подходит под ваши условия.")
+            brief["destination_scope"] = None  # места нет среди направлений — ограничение не держим
+            if want:
+                notes.append(f"«{want[0].upper()}{want[1:]}» пока нет в каталоге — показываю, что подходит под ваши условия.")
+    if scoped and len(items) == 1:  # «покажи лучше Дубай» или страна с одним подходящим городом — сразу пакеты
+        chosen = items[0]
+        brief["destination_id"] = chosen["destination_id"]
+        st["destinations"] = [_destination_card(chosen, items, brief)]
+        _step(gs, "destinations", f"выбрано по просьбе: {chosen['city']}", started)
+        gs["next"] = "options"
+        return gs
+    if scoped and not items:
+        notes += [f"{r['city']} сейчас не подходит: {r['reason']}." for r in rejected_all[:4]]
 
     items.sort(key=lambda d: (-hints.destination_score(d, brief), d["climate"]["rainy_days"] > 15, d["est_total_rub"]))
-    items = items[:3]
+    items = items[:5 if scoped else 3]  # в названной стране показываем все её города, а не первые три
     _step(gs, "destinations", f"подходит {len(found['items'])}, исключено {len(excluded)}"
                               f"{', снят принятый лимит дороги' if notes and 'дорогу до' in notes[0] else ''}, "
                               f"пожелания: {', '.join(brief.get('interests') or []) or 'нет'}", started)
@@ -401,9 +418,11 @@ async def destinations(gs: GraphState) -> GraphState:
         blocks.append({"type": "destination_cards", "items": cards, "rejected": rejected})
     else:
         text = "Под все условия ничего не нашлось. Можно ослабить фильтры — например, порог температуры воды."
-        if excluded:
+        if scoped:
+            text += " Или назвать другое место — ищу только там, куда вы просили."
+        elif excluded:
             text += " Или вернуть исключённые направления в панели условий."
-        if rejected:
+        if rejected and not scoped:  # для названного места причины уже в заметках
             reasons = "; ".join(f"{r['city']} — {r['reason']}" for r in rejected[:4])
             blocks.append({"type": "notice", "level": "info", "text": f"Ближе всего подошли: {reasons}"})
     gs["messages"].append({"text": text, "blocks": blocks})

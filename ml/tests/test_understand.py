@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from agent import llm, understand as u
+from agent import llm, rules, understand as u
 
 EMPTY = {"adults": 2, "children_ages": [], "pets": False, "trip_type": "any", "assumptions": [], "missing": []}
 
@@ -164,3 +164,7 @@ def test_train_is_not_hotel_only(fake_llm):
     assert "transport" not in run("на море в августе без самолёта, на поезде из Москвы").patch
     fake_llm('{"month": 8, "transport": "train"}')
     assert run("на поезде в августе").patch == {"month": 8}
+
+
+def test_month_after_luchshe_is_not_a_place():
+    assert "destination" not in rules.parse_redirect("а лучше в сентябре")

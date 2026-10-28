@@ -60,7 +60,7 @@ export interface TripBrief {
   adults: number; children_ages: number[]; pets: boolean; budget_rub?: number | null; trip_type: TripType;
   min_sea_c?: number | null; min_air_c?: number | null; max_travel_hours?: number | null; visa_free_only?: boolean;
   weights?: Weights; interests?: string[]; excluded_destinations?: string[];
-  destination_id?: string | null; wanted_destination?: string | null; transport?: "included" | "none";
+  destination_id?: string | null; wanted_destination?: string | null; destination_scope?: string | null; transport?: "included" | "none";
   assumptions: string[]; missing: string[];
 }
 export interface TripState {
