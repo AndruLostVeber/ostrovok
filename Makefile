@@ -1,4 +1,6 @@
-.PHONY: up down logs dev mock test climate examples contracts eval
+MONTHS ?= $(shell date +%Y-%m)
+
+.PHONY: up down logs dev mock test climate flights examples contracts eval
 
 up:            ## всё одной командой, как у жюри
 	docker compose up --build
@@ -21,6 +23,9 @@ test:          ## прогнать все тесты в одноразовом �
 
 climate:       ## пересобрать климатические нормы из Open-Meteo
 	python data/build_climate.py
+
+flights:       ## собрать реальные цены на перелёты (нужен AVIASALES_TOKEN)
+	python data/build_flights.py --origins MOW,LED --all-destinations --months $(MONTHS)
 
 examples:      ## записать примеры ходов агента (нужен make dev)
 	python ml/scripts/record_examples.py

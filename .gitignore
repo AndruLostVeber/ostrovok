@@ -6,6 +6,7 @@ __pycache__/
 *.pyc
 .venv/
 *.db
+data/flights.db
 .DS_Store
 .idea/
 .vscode/
