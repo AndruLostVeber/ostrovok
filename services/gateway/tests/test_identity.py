@@ -1,4 +1,4 @@
-"""Tenant boundary, semantic preferences and shared quotas on real PostgreSQL."""
+"""Изоляция пользователей, события предпочтений и общий лимит на настоящем PostgreSQL."""
 import asyncio
 import json
 import uuid
@@ -221,3 +221,36 @@ def test_http_mcp_principal_tracks_cookie_each_request(monkeypatch):
         assert result.get('isError') and '404' in json.dumps(result)
         result=rpc(client,{'session_id':other['id'],'message':'Сочи','idempotency_key':uuid.uuid4().hex})
         assert not result.get('isError'),result
+
+
+def test_rejected_outbox_learns_only_new_countries_once_per_turn(monkeypatch,database_connections):
+    client,s=owned()
+    s['state']=mock_agent._load('turn_destinations')['state']
+    s['state']['destinations']=[{**s['state']['destinations'][0],'destination_id':'HRG','city':'Хургада','country':'Египет'},
+        {**s['state']['destinations'][0],'destination_id':'SSH','city':'Шарм-эль-Шейх','country':'Египет'}]
+    STORE.save_session(s)
+    async def reject(session,event,on_step):
+        session['state']['brief']['excluded_destinations']=['HRG','SSH']
+        session['state']['destinations']=[]
+        return {'state':session['state'],'messages':[{'text':'Поищу другие направления.','blocks':[]}],'trace':[]}
+    monkeypatch.setattr(turns,'compute',reject)
+    for _ in range(2):
+        response=client.post(f"/api/sessions/{s['id']}/messages",json={'text':'Египет не подходит'},headers={'Idempotency-Key':uuid.uuid4().hex})
+        assert response.status_code==200,response.text
+    rows=list(database_connections['gateway'].execute(select(m.outbox).where(m.outbox.c.topic=='memory.Remember')).mappings())
+    # Один естественный отказ от двух курортов — не два независимых отказа от страны.
+    assert len(rows)==1
+    event=rows[0]['payload'];payload=json.loads(event['payload_json'])
+    assert event['kind']=='rejected' and payload['action']=='reject_destination'
+    assert payload['country']=='Египет'
+    assert {d['destination_id'] for d in payload['rejected_destinations']}=={'HRG','SSH'}
+    assert payload['brief']['excluded_destinations']==['HRG','SSH']
+    assert payload['chosen_bundle'] is None and payload['stage']=='destinations'
+
+
+def test_rejection_does_not_invent_unknown_country():
+    before={'brief':{'excluded_destinations':['HRG']},'destinations':[{'destination_id':'HRG','country':'Египет'}]}
+    after={'brief':{'excluded_destinations':['HRG','UNKNOWN']},'destinations':[]}
+    details=turns.rejection_details(before,after)
+    assert len(details)==1 and 'country' not in details[0]
+    assert details[0]['rejected_destinations']==[{'destination_id':'UNKNOWN','city':None,'country':None}]

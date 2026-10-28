@@ -149,6 +149,22 @@ async def compute(s,event,on_step):
 _active_turns = set()
 
 
+def rejection_details(before,after):
+    """Передаём новые отказы со страной из карточек; несколько курортов одной страны — один отказ."""
+    previous = set(before['brief'].get('excluded_destinations') or [])
+    added = sorted(set(after['brief'].get('excluded_destinations') or [])-previous)
+    if not added:
+        return []
+    catalog = {d['destination_id']:d for d in [*before.get('destinations',[]),*after.get('destinations',[])]}
+    rejected = [{key:catalog.get(did,{}).get(key) for key in ('city','country')}
+        | {'destination_id':did} for did in added]
+    countries = sorted({d['country'] for d in rejected if isinstance(d.get('country'),str) and d['country']})
+    # Неизвестные стране ID сохраняем для истории, но страну по коду не выдумываем.
+    if not countries:
+        return [{'rejected_destinations':rejected}]
+    return [{'country':country,'rejected_destinations':rejected} for country in countries]
+
+
 async def run_turn(sid,event,idempotency_key):
     s = session(sid)
     if not idempotency_key or len(idempotency_key)>200:
@@ -163,7 +179,7 @@ async def run_turn(sid,event,idempotency_key):
     _active_turns.add(sid)
     try:
         async with STORE.user_lock(s['user_id'],sid=sid):
-            s = session(sid)  # Forget may have completed while waiting for the lock.
+            s = session(sid)  # За время ожидания блокировки Forget мог уже завершиться.
             if not STORE.admit_turn(s['user_id']):
                 raise HTTPException(404,'пользователь не найден')
             return await _run_turn(sid,event,idempotency_key)
@@ -232,7 +248,7 @@ async def _run_turn(sid,event,idempotency_key):
                                 'options':'Собираю варианты','picked':'Проверяю пакет','clarify':'Уточняю условия'}
                             STORE.stream_step(sid,{'node':'agent','summary':labels.get(value.node,'Планирую поездку'),
                                 'attempt':attempt+1,'turn_id':owner,'version':s['version']})
-                        before_brief = copy.deepcopy(s['state']['brief'])
+                        before_state = copy.deepcopy(s['state'])
                         reply = await compute(s,event,step)
                         s['state'] = clean_tree(reply['state'])
                         s['cart'] = clean_tree(s['cart'])
@@ -255,12 +271,13 @@ async def _run_turn(sid,event,idempotency_key):
                         response = {'status':201 if event['kind'] in ('checkout','post_purchase') else 200,'body':clean_tree(body)}
                         action = (event.get('action') or {}).get('type')
                         preference = 'chose' if action=='select_bundle' or event['kind'] in ('checkout','closed','cart') else 'rejected' if action=='reject_destination' else 'edited' if action=='update_brief' else None
-                        if set(s['state']['brief'].get('excluded_destinations') or [])-set(before_brief.get('excluded_destinations') or []):
+                        details = clean_tree(rejection_details(before_state,s['state']))
+                        if details:
                             preference = 'rejected'
                         preference_event = event if preference!='rejected' else {**event,'action':{'type':'reject_destination'}}
                         try:
                             return STORE.commit_turn(s,preference_event,idempotency_key,owner,response,messages,guards+[('out',output)],
-                                order=clean_tree(reply.get('order')),preference=preference)
+                                order=clean_tree(reply.get('order')),preference=preference,preference_details=details)
                         except Conflict:
                             if attempt:
                                 raise conflict(session(sid))
