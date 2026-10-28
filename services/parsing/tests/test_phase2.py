@@ -202,3 +202,24 @@ def test_moscow_kazan_returns_train_and_flight_with_honest_source(monkeypatch):
     assert 'price' in train['demo_fields']
     assert train['booking_url'].startswith('https://ticket.rzd.ru/')
     assert '10.07.2027' in train['booking_url'] and 'code0=2000000' in train['booking_url'] and 'code1=2060500' in train['booking_url']
+
+
+def test_short_train_has_affordable_pair_that_preserves_hotel_nights(monkeypatch):
+    from datetime import date
+    from statistics import median
+    monkeypatch.setenv('FLIGHTS_SOURCE','synthetic')
+    result=catalog.search_transport('MOW','KZN',DAY,7,2)
+    outbound=[s for s in result['outbound'] if s['kind']=='train']
+    back=[s for s in result['return'] if s['kind']=='train']
+    flights_out=[s['price_rub'] for s in result['outbound'] if s['kind']=='flight']
+    flights_back=[s['price_rub'] for s in result['return'] if s['kind']=='flight']
+    assert min(s['price_rub'] for s in outbound)+min(s['price_rub'] for s in back)<median(flights_out)+median(flights_back)
+    assert any(catalog._arrives_in_time(s,date.fromisoformat(DAY)) for s in outbound)
+    assert any(datetime.fromisoformat(s['depart_at']).hour>=12 for s in back)
+    assert len({s['id'] for s in outbound})==len(outbound)==2
+
+
+def test_visa_seed_accepts_schengen_with_country_conditions():
+    assert catalog.get_visa_rule('ES')['accepts']==['schengen']
+    cy=catalog.get_visa_rule('CY')
+    assert cy['accepts']==['schengen'] and 'два или несколько' in cy['note']

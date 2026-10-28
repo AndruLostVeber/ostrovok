@@ -202,15 +202,22 @@ def _trains(origin: dict, dest: dict, src: dict, dst: dict, day: date, pax: floa
     train_hours = dest["train_hours"].get(origin["id"])
     if not train_hours:
         return []
-    rng = rng or _rng("tr", src["id"], dst["id"], day.isoformat())
-    depart = datetime.combine(day, time(rng.choice([8, 16, 22]), 10), ZoneInfo(src["tz"]))
-    price = int((3500 + train_hours * 250) * pax)
-    seg_id = f"tr_{src['id']}_{dst['id']}_{day:%Y%m%d}"
     from travel_mcp.trains import booking_url
-    segment = _segment("train",seg_id,"РЖД (синтетика)",depart,int(train_hours*60),dst["tz"],0,price,True)
-    segment.update(source="synthetic",booking_url=booking_url(src,dst,day),
-        demo_fields=["price","availability","depart_at","carrier"],price_note="Расчётный поезд: расписание и цена — демо")
-    return [segment]
+    # Общая демо-модель для всех маршрутов: базовый плацкарт + стоимость часа пути.
+    # Короткие рейсы имеют утренний и ночной слот; первый приезжает в день заезда.
+    slots = (8,20) if train_hours<=12 else (8,)
+    out=[]
+    for index,hour in enumerate(slots):
+        depart=datetime.combine(day,time(hour,10),ZoneInfo(src['tz']))
+        price=int((1200+train_hours*120)*pax*(1.12 if hour==20 else 1.0))
+        segment=_segment('train',f"tr_{src['id']}_{dst['id']}_{day:%Y%m%d}_{index}",
+            'РЖД (синтетика)',depart,int(train_hours*60),dst['tz'],0,price,True)
+        segment.update(source='synthetic',booking_url=booking_url(src,dst,day),
+            demo_fields=['price','availability','depart_at','carrier'],
+            price_note='Расчётный поезд: расписание и цена — демо')
+        out.append(segment)
+    return out
+
 
 
 @offer_store.tracked
@@ -236,7 +243,7 @@ def search_transport(origin_id: str, destination_id: str, date_out: str, nights:
             segments = offer_store.read('flight',key,store) or []
             if segments:
                 break
-        train_key = offer_store.acquire(store,'synthetic','train',params,
+        train_key = offer_store.acquire(store,'synthetic','train',{**params,'generator_version':2},
             lambda:_trains(origin,dest,src,dst,journey_day,pax))
         result[direction] = segments+(offer_store.read('train',train_key,store) or [])
     return result

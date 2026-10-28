@@ -1,24 +1,114 @@
 {
   "_note": "Справочно для паспорта РФ, синтетическая сводка для прототипа. Перед реальной поездкой проверять на сайте консульства.",
-  "RU": {"regime": "none", "max_days": null, "note": "Внутренняя поездка"},
-  "TR": {"regime": "free", "max_days": 60, "note": "Без визы до 60 дней"},
-  "EG": {"regime": "on_arrival", "max_days": 30, "note": "Виза по прилёту"},
-  "AE": {"regime": "free", "max_days": 90, "note": "Без визы до 90 дней"},
-  "TH": {"regime": "free", "max_days": 30, "note": "Без визы, срок проверить перед поездкой"},
-  "VN": {"regime": "free", "max_days": 45, "note": "Без визы до 45 дней"},
-  "MV": {"regime": "free", "max_days": 30, "note": "Штамп по прилёту"},
-  "IN": {"regime": "evisa", "max_days": 30, "note": "Электронная виза заранее"},
-  "LK": {"regime": "evisa", "max_days": 30, "note": "Электронное разрешение ETA заранее"},
-  "TZ": {"regime": "on_arrival", "max_days": 90, "note": "Виза по прилёту или электронная"},
-  "ES": {"regime": "visa", "max_days": null, "note": "Шенгенская виза, оформление заранее"},
-  "CY": {"regime": "visa", "max_days": null, "note": "Нужна виза или провиза, оформление заранее"},
-  "AM": {"regime": "free", "max_days": 180, "note": "Без визы, можно по внутреннему паспорту"},
-  "GE": {"regime": "free", "max_days": 365, "note": "Без визы"},
-  "ID": {"regime": "on_arrival", "max_days": 30, "note": "Платная виза по прилёту"},
-  "MU": {"regime": "free", "max_days": 60, "note": "Без визы до 60 дней"},
-  "DO": {"regime": "free", "max_days": 60, "note": "Без визы, туристическая карта"},
-  "CN": {"regime": "free", "max_days": 30, "note": "Без визы для туристов, срок и условия проверить перед поездкой"},
-  "OM": {"regime": "free", "max_days": 14, "note": "Без визы до 14 дней"},
-  "AZ": {"regime": "free", "max_days": 90, "note": "Без визы, въезд только авиа"},
-  "UZ": {"regime": "free", "max_days": 60, "note": "Без визы до 60 дней"}
+  "RU": {
+    "regime": "none",
+    "max_days": null,
+    "note": "Внутренняя поездка"
+  },
+  "TR": {
+    "regime": "free",
+    "max_days": 60,
+    "note": "Без визы до 60 дней"
+  },
+  "EG": {
+    "regime": "on_arrival",
+    "max_days": 30,
+    "note": "Виза по прилёту"
+  },
+  "AE": {
+    "regime": "free",
+    "max_days": 90,
+    "note": "Без визы до 90 дней"
+  },
+  "TH": {
+    "regime": "free",
+    "max_days": 30,
+    "note": "Без визы, срок проверить перед поездкой"
+  },
+  "VN": {
+    "regime": "free",
+    "max_days": 45,
+    "note": "Без визы до 45 дней"
+  },
+  "MV": {
+    "regime": "free",
+    "max_days": 30,
+    "note": "Штамп по прилёту"
+  },
+  "IN": {
+    "regime": "evisa",
+    "max_days": 30,
+    "note": "Электронная виза заранее"
+  },
+  "LK": {
+    "regime": "evisa",
+    "max_days": 30,
+    "note": "Электронное разрешение ETA заранее"
+  },
+  "TZ": {
+    "regime": "on_arrival",
+    "max_days": 90,
+    "note": "Виза по прилёту или электронная"
+  },
+  "ES": {
+    "regime": "visa",
+    "max_days": null,
+    "note": "Нужна действующая шенгенская виза с подходящими сроком, территорией и числом въездов; остальные условия въезда проверить перед поездкой.",
+    "accepts": [
+      "schengen"
+    ]
+  },
+  "CY": {
+    "regime": "visa",
+    "max_days": null,
+    "note": "Принимается действующая шенгенская виза категории C на два или несколько въездов; срок пребывания ограничен визой. Остальные условия въезда проверить перед поездкой.",
+    "accepts": [
+      "schengen"
+    ]
+  },
+  "AM": {
+    "regime": "free",
+    "max_days": 180,
+    "note": "Без визы, можно по внутреннему паспорту"
+  },
+  "GE": {
+    "regime": "free",
+    "max_days": 365,
+    "note": "Без визы"
+  },
+  "ID": {
+    "regime": "on_arrival",
+    "max_days": 30,
+    "note": "Платная виза по прилёту"
+  },
+  "MU": {
+    "regime": "free",
+    "max_days": 60,
+    "note": "Без визы до 60 дней"
+  },
+  "DO": {
+    "regime": "free",
+    "max_days": 60,
+    "note": "Без визы, туристическая карта"
+  },
+  "CN": {
+    "regime": "free",
+    "max_days": 30,
+    "note": "Без визы для туристов, срок и условия проверить перед поездкой"
+  },
+  "OM": {
+    "regime": "free",
+    "max_days": 14,
+    "note": "Без визы до 14 дней"
+  },
+  "AZ": {
+    "regime": "free",
+    "max_days": 90,
+    "note": "Без визы, въезд только авиа"
+  },
+  "UZ": {
+    "regime": "free",
+    "max_days": 60,
+    "note": "Без визы до 60 дней"
+  }
 }
