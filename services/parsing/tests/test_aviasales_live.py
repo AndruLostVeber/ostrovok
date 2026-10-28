@@ -21,8 +21,9 @@ def live(tmp_path, monkeypatch):
         calls.append((origin, destination, period))
         return aviasales_live.parse(RIBBON) if (origin, destination) in {("MOW", "AER"), ("AER", "MOW")} else {}
 
+    monkeypatch.setattr(aviasales_live,'enabled',lambda:__import__('os').getenv('FLIGHTS_LIVE')=='on')
     monkeypatch.setenv("FLIGHTS_LIVE", "on")
-    monkeypatch.setattr(catalog, "DATA_DIR", tmp_path)  # в БД нет рейсов Travelpayouts — работает календарь
+    # Production catalog не использует календарь, даже если низкоуровневый mock включён.
     monkeypatch.setattr(aviasales_live, "fetch_month", fake_fetch)
     aviasales_live.reset_cache()
     flights.reset_cache()
@@ -64,40 +65,35 @@ def test_off_switch_never_calls_network(live, tmp_path, monkeypatch):
     assert not live
 
 
-def test_cheapest_flight_costs_exactly_the_aviasales_price(live):
-    out = catalog.search_transport("MOW", "AER", DAY.isoformat(), 7, adults=2)["outbound"]
-    planes = [s for s in out if s["kind"] == "flight"]
-    assert all(s["source"] == "aviasales_calendar" for s in planes)
-    cheapest = min(planes, key=lambda s: s["price_rub"])
-    assert cheapest["price_rub"] == 5085 * 2  # цена за взрослого × двое
-    assert cheapest["price_note"] == "минимальная цена Aviasales на эту дату"
-    assert all(s["price_note"].startswith("оценка") for s in planes if s is not cheapest)
-    assert "baggage" in cheapest["demo_fields"]
+def test_catalog_does_not_use_undocumented_calendar(live):
+    out = catalog.search_transport('MOW','AER',DAY.isoformat(),7,adults=2)['outbound']
+    assert all(s['source']=='synthetic' for s in out)
+    assert live==[]
 
 
 def test_every_flight_links_to_aviasales_search(live):
     back = catalog.search_transport("MOW", "AER", DAY.isoformat(), 7, adults=2)["return"]
     assert {s["booking_url"] for s in back if s["kind"] == "flight"} == {"https://www.aviasales.ru/search/AER1707MOW2"}
-    assert all("booking_url" not in s for s in back if s["kind"] == "train")  # у поездов ссылки нет
+    assert all(s.get('booking_url') for s in back if s['kind']=='train')
 
 
 def test_no_calendar_price_falls_back_to_generator(live):
     out = catalog.search_transport("MOW", "HRG", DAY.isoformat(), 7, adults=1)["outbound"]
     planes = [s for s in out if s["kind"] == "flight"]
-    assert planes and all("source" not in s for s in planes)
+    assert planes and all(s['source']=='synthetic' for s in planes)
     assert planes[0]["booking_url"] == "https://www.aviasales.ru/search/MOW1007HRG1"  # ссылка есть и у генератора
 
 
 def test_place_without_airport_uses_its_airport(live):
     out = catalog.search_transport("MOW", "KRP", DAY.isoformat(), 7, adults=1)["outbound"]
     planes = [s for s in out if s["kind"] == "flight"]
-    assert ("MOW", "AER", "2027-07") in live  # Поляна — через Сочи: и цена, и ссылка
-    assert min(s["price_rub"] for s in planes) == 5085
+    assert live==[]  # Недокументированный календарь исключён из каталога
+    assert min(s['price_rub'] for s in planes)>0
     assert planes[0]["booking_url"] == "https://www.aviasales.ru/search/MOW1007AER1"
 
 
 def test_destinations_screen_prefetches_months(live):
     catalog.search_destinations(7, "MOW", "any", limit=40, date_out=DAY.isoformat())
     asked = {(o, d) for o, d, _ in live}
-    assert ("MOW", "AER") in asked and ("AER", "MOW") in asked
+    assert asked==set()  # Только разрешённый Travelpayouts может prefetch, календарь сайта — off
     assert len(live) == len(set(live)), "каждый месяц маршрута — один запрос"

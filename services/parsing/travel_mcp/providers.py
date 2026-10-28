@@ -1,13 +1,7 @@
-"""Поставщики отелей. Агенту всё равно, откуда отели: формат один (docs/MCP_TOOLS.md, search_hotels).
-
-- OstrovokLiveProvider — живая выдача Островка: настоящие отели и цены на даты (ostrovok_live.py).
-- OsmDemoProvider — настоящие отели из OpenStreetMap (data/hotels/<ID>.json, собирает data/build_hotels.py),
-  цены, наличие, питание и тарифы — демо: в открытых данных их нет.
-- SyntheticProvider — генератор для направлений без собранных данных и для тестов.
-- PartnerApiProvider — место, куда встаёт инвентарь Островка: тот же интерфейс, настоящие цены и наличие.
-
-Выбор — переменная HOTELS_SOURCE: osm (по умолчанию: Островок, если ответил; иначе OSM, где данные собраны;
-иначе генератор) | synthetic. Поставщик, вернувший None, уступает следующему. HOTELS_LIVE=off — без Островка.
+"""Поставщики отелей: публичный search возвращает request_key, _fetch — внутренний payload.
+Данные выдаются только offer_store.read. OSM — реальные названия и демо-цены;
+synthetic — воспроизводимый запасной; недокументированный Ostrovok всегда выключен.
+Авторитетный порядок и доступность определяет sources.plan_sources.
 """
 
 import json
@@ -20,7 +14,7 @@ from pathlib import Path
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from travel_mcp import ostrovok_live
+from travel_mcp import ostrovok_live, offer_store
 
 MEALS = {"RO": 1.0, "BB": 1.12, "HB": 1.3, "AI": 1.55}
 HOTEL_NAMES = [
@@ -45,7 +39,7 @@ class HotelProvider(Protocol):
     def covers(self, dest: dict) -> bool: ...
 
     def search(self, dest: dict, check_in: str, nights: int, adults: int, children_ages: list[int],
-               context: dict) -> list[dict] | None: ...
+               context: dict) -> str: ...
 
 
 def room_name(adults: int, children_ages: list[int]) -> tuple[str, bool]:
@@ -78,7 +72,7 @@ class SyntheticProvider:
     def covers(self, dest: dict) -> bool:
         return True
 
-    def search(self, dest, check_in, nights, adults, children_ages, context):
+    def _fetch(self, dest, check_in, nights, adults, children_ages, context):
         beach = "beach" in dest["tags"]
         occupancy = max(1.0, (adults + 0.5 * len(children_ages)) / 2)
         room, family = room_name(adults, children_ages)
@@ -139,7 +133,7 @@ class OsmDemoProvider:
             return 0.7 + 0.6 * min(1.0, max(0.0, (climate["air_max_c"] - 18) / 12))
         return 1.0
 
-    def search(self, dest, check_in, nights, adults, children_ages, context):
+    def _fetch(self, dest, check_in, nights, adults, children_ages, context):
         occupancy = max(1.0, (adults + 0.5 * len(children_ages)) / 2)
         room, family = room_name(adults, children_ages)
         season = self.season_k(dest, date.fromisoformat(check_in).month, context["climate"])
@@ -202,8 +196,9 @@ class OstrovokLiveProvider:
     def covers(self, dest: dict) -> bool:
         return ostrovok_live.enabled()
 
-    def search(self, dest, check_in, nights, adults, children_ages, context):
-        return ostrovok_live.search(self.data_dir, dest, check_in, nights, adults, children_ages)
+    def _fetch(self, dest, check_in, nights, adults, children_ages, context):
+        key = ostrovok_live.search(self.data_dir,dest,check_in,nights,adults,children_ages)
+        return offer_store.read('hotel',key)
 
 
 class PartnerApiProvider:
@@ -216,7 +211,7 @@ class PartnerApiProvider:
     def covers(self, dest: dict) -> bool:
         return False
 
-    def search(self, dest, check_in, nights, adults, children_ages, context):
+    def _fetch(self, dest, check_in, nights, adults, children_ages, context):
         raise NotImplementedError("нужен партнёрский доступ к API Островка")
 
 
@@ -229,3 +224,18 @@ def chain(data_dir: Path, districts: dict[str, dict]) -> list[HotelProvider]:
         return [PartnerApiProvider(), OstrovokLiveProvider(data_dir), OsmDemoProvider(data_dir, districts),
                 SyntheticProvider()]
     return [OstrovokLiveProvider(data_dir), OsmDemoProvider(data_dir, districts), SyntheticProvider()]
+
+
+def _stored_search(self, dest, check_in, nights, adults, children_ages, context):
+    if self.name=='partner':
+        raise NotImplementedError('нужен партнёрский доступ к API Островка')
+    params = dict(destination_id=dest['id'],check_in=check_in,nights=nights,adults=adults,
+                  children_ages=sorted(children_ages))
+    if self.name=='ostrovok':
+        return ostrovok_live.search(self.data_dir,dest,check_in,nights,adults,children_ages)
+    return offer_store.acquire(offer_store.connect(shared=True),self.name,'hotel',params,
+        lambda:self._fetch(dest,check_in,nights,adults,children_ages,context))
+
+
+for _provider in (SyntheticProvider,OsmDemoProvider,OstrovokLiveProvider,PartnerApiProvider):
+    _provider.search = _stored_search

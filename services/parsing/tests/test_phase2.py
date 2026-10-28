@@ -1,0 +1,204 @@
+"""Приёмка PA1–PA4: настоящий PostgreSQL, внешняя сеть заменена на HTTP fixture."""
+import asyncio
+import json
+import time
+import urllib.error
+from datetime import datetime,timedelta,timezone
+from io import BytesIO
+import pytest
+from sqlalchemy import select,func
+from sqlalchemy.exc import DataError
+from common.generated import parsing_pb2 as pb, parsing_pb2_grpc as rpc
+from common.grpc import channel,SCHEMA_VERSION
+from common.testing.stubs import running_service
+from travel_mcp import offer_store as store,models,network,sources,providers,catalog,flights,ostrovok_live,aviasales_live
+from travel_mcp.grpc_server import Service
+
+DAY='2027-07-10'
+
+
+def hotel(name='Городской отель'):
+    return {'hotel_id':'city_hotel','name':name,'rates':[{'rate_id':'rate_city','total_rub':5400}],
+        'adults_only':False,'pets_allowed':True,'source':'synthetic',
+        'booking_url':'https://www.booking.com/hotel/city.html'}
+
+
+class Response(BytesIO):
+    headers={}
+    status=200
+    def __enter__(self): return self
+    def __exit__(self,*args): self.close()
+
+
+def grpc_hotels():
+    with running_service(rpc.add_ParsingServicer_to_server,Service()) as target:
+        async def search():
+            async with channel(target) as connection:
+                return await rpc.ParsingStub(connection).SearchHotels(pb.Query(
+                    schema_version=SCHEMA_VERSION,params_json=json.dumps(dict(
+                        destination_id='AER',check_in=DAY,nights=7,adults=2))),timeout=5)
+        return asyncio.run(search())
+
+
+def test_http_retry_persists_once_then_reads_db(monkeypatch):
+    monkeypatch.setenv('HOTELS_SOURCE','synthetic')
+    monkeypatch.setenv('RETRY_BASE_DELAY','0')
+    calls=[]
+    def http(*args,**kwargs):
+        calls.append(kwargs['timeout'])
+        if len(calls)<3:
+            raise urllib.error.HTTPError('https://example.test',503,'unavailable',{},None)
+        return Response(json.dumps([hotel('<b>Городской отель</b>')]).encode())
+    monkeypatch.setattr(network.urllib.request,'urlopen',http)
+    def fetch(*args):
+        raw,_=network.read('https://example.test',timeout=2,attempts=3,budget=7.5)
+        return json.loads(raw)
+    monkeypatch.setattr(providers.SyntheticProvider,'_fetch',fetch)
+    first=grpc_hotels()
+    second=grpc_hotels()
+    assert len(calls)==3
+    assert first.data_json==second.data_json
+    assert json.loads(first.data_json)[0]['name']=='Городской отель'
+    assert json.loads(first.data_json)[0]['text_flagged'] is True
+    with store.connect().transaction() as connection:
+        fetches=list(connection.execute(select(models.source_fetch)).mappings())
+        offers=list(connection.execute(select(models.offer.c.payload)).scalars())
+    assert len(fetches)==1 and fetches[0]['status']=='ok' and fetches[0]['attempts']==3
+    assert fetches[0]['http_code']==200
+    assert offers==json.loads(first.data_json)
+    assert first.sources_used[0].fetched_at==fetches[0]['fetched_at'].isoformat()
+    assert first.sources_used[0].live is False and first.sources_used[0].stale is False
+
+
+def test_permanent_400_and_expired_turn_are_not_retried(monkeypatch):
+    monkeypatch.setenv('RETRY_BASE_DELAY','0')
+    calls=[]
+    def bad(*args,**kwargs):
+        calls.append(1)
+        raise urllib.error.HTTPError('https://example.test',400,'bad query',{},None)
+    monkeypatch.setattr(network.urllib.request,'urlopen',bad)
+    with pytest.raises(urllib.error.HTTPError):
+        network.read('https://example.test',timeout=2,attempts=3,budget=7.5)
+    assert len(calls)==1
+    with network.request_scope(time.monotonic()-1),pytest.raises(TimeoutError):
+        network.read('https://example.test',timeout=2,attempts=3,budget=7.5)
+    assert len(calls)==1
+
+
+def test_remaining_turn_budget_shortens_request_timeout(monkeypatch):
+    timeouts=[]
+    monkeypatch.setattr(network.urllib.request,'urlopen',lambda *a,**kw:timeouts.append(kw['timeout']) or Response(b'{}'))
+    with network.request_scope(time.monotonic()+.15):
+        network.read('https://example.test',timeout=4,attempts=3,budget=13.5)
+    assert 0<timeouts[0]<=.15
+
+
+def test_failed_source_returns_old_database_payload_with_real_timestamp(monkeypatch):
+    monkeypatch.setenv('HOTELS_SOURCE','synthetic')
+    params=dict(destination_id='AER',check_in=DAY,nights=7,adults=2,children_ages=[])
+    key=store.key_for('synthetic','hotel',params)
+    old=datetime.now(timezone.utc)-timedelta(hours=7)
+    store.save(store.connect(),'synthetic','hotel',key,[hotel()],params,fetched_at=old)
+    def offline(*args): raise OSError('offline')
+    monkeypatch.setattr(providers.SyntheticProvider,'_fetch',offline)
+    result=grpc_hotels()
+    assert json.loads(result.data_json)==[hotel()]
+    assert result.sources_used[0].stale is True
+    assert datetime.fromisoformat(result.sources_used[0].fetched_at)==old
+    with store.connect().transaction() as connection:
+        assert set(connection.execute(select(models.source_fetch.c.status)).scalars())=={'ok','error'}
+
+
+def test_fetch_and_offer_are_rolled_back_together():
+    db=store.connect()
+    with pytest.raises(DataError):
+        store.save(db,'synthetic','flight','invalid-price',[{'price_rub':'not-an-integer'}])
+    with db.transaction() as connection:
+        assert connection.execute(select(func.count()).select_from(models.source_fetch)).scalar_one()==0
+        assert connection.execute(select(func.count()).select_from(models.offer)).scalar_one()==0
+
+
+def test_provider_search_exposes_key_not_parser_payload(monkeypatch):
+    monkeypatch.setenv('HOTELS_SOURCE','synthetic')
+    provider=providers.SyntheticProvider()
+    key=provider.search(catalog.destinations()['AER'],DAY,7,2,[],{})
+    assert isinstance(key,str)
+    assert store.read('hotel',key)
+
+
+def test_structural_ids_dates_prices_and_osm_links_survive_sanitizing():
+    identity='123456789012345678901234567890'
+    payload={'hotel_id':identity,'price_rub':123456,'depart_at':'2027-07-10T10:00:00+03:00',
+        'osm_url':'https://www.openstreetmap.org/node/12345678901','name':'**Городской** отель'}
+    cleaned=store.sanitized_payload(payload)
+    assert cleaned['hotel_id']==identity and cleaned['price_rub']==123456
+    assert cleaned['depart_at']==payload['depart_at'] and cleaned['osm_url']==payload['osm_url']
+    assert cleaned['name']=='Городской отель' and cleaned['text_flagged']
+
+
+def test_seven_day_ranking_and_last_fallback(monkeypatch):
+    monkeypatch.setenv('SOURCES_TOP_N','2')
+    definitions=(sources.Source('first','hotel'),sources.Source('second','hotel'),
+        sources.Source('synthetic','hotel',fallback_of='*'))
+    monkeypatch.setattr(sources,'REGISTRY',definitions)
+    db=store.connect()
+    old=datetime.now(timezone.utc)-timedelta(days=2)
+    with db.transaction() as connection:
+        store.record_fetch(connection,'first','hotel','ok',{},'ok',fetched_at=old)
+        for index in range(5):
+            store.record_fetch(connection,'second','hotel',str(index),{},'error',fetched_at=old)
+    plan=sources.plan_sources('hotel',{},store=db)
+    assert [s.id for s in plan]==['first','second','synthetic']
+    scores=store.scores(db)
+    assert scores[('first','hotel')]['score']>scores[('second','hotel')]['score']
+    assert sources.source_stats()['window_days']==7
+    assert scores[('first','hotel')]['price_accuracy_measured'] is False
+
+
+def test_breaker_excludes_one_hour_then_allows_probe(monkeypatch):
+    monkeypatch.setattr(sources,'REGISTRY',(sources.Source('primary','hotel'),
+        sources.Source('synthetic','hotel',fallback_of='*')))
+    db=store.connect()
+    now=datetime.now(timezone.utc)
+    with db.transaction() as connection:
+        for index in range(4):
+            store.record_fetch(connection,'primary','hotel',str(index),{},'error',fetched_at=now)
+    assert [s.id for s in sources.plan_sources('hotel',{},store=db)]==['synthetic']
+    monkeypatch.setattr(store,'stamp',lambda value=None:datetime.fromisoformat(value) if isinstance(value,str) else value or now+timedelta(hours=2))
+    assert [s.id for s in sources.plan_sources('hotel',{},store=db)]==['primary','synthetic']
+
+
+def test_old_statistics_do_not_lower_new_source_score():
+    db=store.connect()
+    with db.transaction() as connection:
+        store.record_fetch(connection,'osm','hotel','old',{},'error',
+            fetched_at=datetime.now(timezone.utc)-timedelta(days=8))
+    assert ('osm','hotel') not in store.scores(db)
+    osm=next(s for s in sources.source_stats()['sources'] if s['name']=='osm')
+    assert osm['score']==.5 and osm['samples']==0
+
+
+def test_successful_first_provider_does_not_call_osm(monkeypatch):
+    # Авторизованный первичный hotel API отсутствует в production; изолированный разрешённый fixture.
+    monkeypatch.setattr(sources,'plan_sources',lambda *a,**kw:[sources.Source('synthetic','hotel'),sources.Source('osm','hotel')])
+    monkeypatch.setattr(providers.OsmDemoProvider,'search',lambda *a,**kw:pytest.fail('второй источник не нужен'))
+    assert catalog.search_hotels('AER',DAY,7,2)
+
+
+def test_undocumented_sources_remain_off_even_with_environment_on(monkeypatch):
+    monkeypatch.setenv('HOTELS_LIVE','on')
+    monkeypatch.setenv('FLIGHTS_LIVE','on')
+    assert ostrovok_live.enabled() is False and aviasales_live.enabled() is False
+    disabled=[s for s in sources.registry() if s.id in {'ostrovok','aviasales_calendar','rzd','tutu'}]
+    assert all(s.live is False and not s.covers(catalog.destinations()['AER']) for s in disabled)
+
+
+def test_moscow_kazan_returns_train_and_flight_with_honest_source(monkeypatch):
+    monkeypatch.setenv('FLIGHTS_SOURCE','synthetic')
+    result=catalog.search_transport('MOW','KZN',DAY,7,2)
+    assert {'flight','train'}=={s['kind'] for s in result['outbound']}
+    train=next(s for s in result['outbound'] if s['kind']=='train')
+    assert train['price_rub']>0 and train['duration_min']==720 and train['source']=='synthetic'
+    assert 'price' in train['demo_fields']
+    assert train['booking_url'].startswith('https://ticket.rzd.ru/')
+    assert '10.07.2027' in train['booking_url'] and 'code0=2000000' in train['booking_url'] and 'code1=2060500' in train['booking_url']
