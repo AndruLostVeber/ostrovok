@@ -13,6 +13,8 @@ from common.schemas import validate_state,validate_patch
 from common.sanitize import clean_tree,REFUSAL
 from app import agent_client,mock_agent,neighbors
 from app.store import STORE,Conflict,LeaseLost,now
+from app.identity import current_user
+from app.trip_summary import trip_summary
 
 _session_locks = defaultdict(asyncio.Lock)
 AGENT_MODE = os.getenv('AGENT_MODE','live')
@@ -21,7 +23,7 @@ last_llm_mode = {'value':'none'}
 
 def session(sid):
     value = STORE.get_session(sid)
-    if value is None:
+    if value is None or (current_user.get() and value.get('user_id')!=current_user.get()):
         raise HTTPException(404,'сессия не найдена')
     return value
 
@@ -86,6 +88,7 @@ async def put_in_cart(s,bundle_id):
         result = await agent_client.validate(bundle,s['state']['brief'])
     s['cart'] = {'session_id':s['id'],'bundle':bundle,'total_rub':bundle['total_rub'],'checks':result['checks'],'ready':result['ok']}
     s['state'].update(stage='cart',selected_bundle_id=bundle_id)
+    s['state']['summary'] = trip_summary(s['state'])
 
 
 async def compute(s,event,on_step):
@@ -143,13 +146,38 @@ async def compute(s,event,on_step):
     return reply
 
 
+_active_turns = set()
+
+
 async def run_turn(sid,event,idempotency_key):
+    s = session(sid)
+    if not idempotency_key or len(idempotency_key)>200:
+        raise HTTPException(422,'нужен Idempotency-Key длиной до 200 символов')
+    idempotency_key = hashlib.sha256((s['user_id']+':'+idempotency_key).encode()).hexdigest()
+    digest = request_hash(sid,event)
+    saved = STORE.replay(idempotency_key,sid,digest)
+    if saved is not None:
+        return saved
+    if sid in _active_turns:
+        raise HTTPException(429,'В этой поездке уже выполняется ход')
+    _active_turns.add(sid)
+    try:
+        async with STORE.user_lock(s['user_id'],sid=sid):
+            s = session(sid)  # Forget may have completed while waiting for the lock.
+            if not STORE.admit_turn(s['user_id']):
+                raise HTTPException(404,'пользователь не найден')
+            return await _run_turn(sid,event,idempotency_key)
+    finally:
+        _active_turns.discard(sid)
+
+
+async def _run_turn(sid,event,idempotency_key):
     if not idempotency_key or len(idempotency_key)>200:
         raise HTTPException(422,'нужен Idempotency-Key длиной до 200 символов')
     # На ключе сериализуем быстрый путь, CAS и lease обеспечивают несколько процессов.
     async with _session_locks[sid]:
         duration = float(os.getenv('TURN_DEADLINE_S','25'))
-        with call_context(sid,uuid.uuid4().hex,remaining=duration):
+        with call_context(sid,uuid.uuid4().hex,session(sid).get('user_id') or '',remaining=duration):
             owner = uuid.uuid4().hex
             digest = request_hash(sid,event)
             session(sid)
@@ -164,6 +192,7 @@ async def run_turn(sid,event,idempotency_key):
                 if timeout()<.1:
                     raise HTTPException(409,'запрос с этим ключом ещё выполняется')
                 await asyncio.sleep(.05)
+            STORE.stream_step(sid,{'node':'gateway','summary':'Проверяю безопасность ввода','turn_id':owner,'version':session(sid)['version']})
             guards = []
             event = copy.deepcopy(event)
             input_text = event.get('text') or (event.get('action') or {}).get('free_text')
@@ -202,7 +231,8 @@ async def run_turn(sid,event,idempotency_key):
                             labels = {'apply_event':'Разбираю запрос','destinations':'Выбираю направление',
                                 'options':'Собираю варианты','picked':'Проверяю пакет','clarify':'Уточняю условия'}
                             STORE.stream_step(sid,{'node':'agent','summary':labels.get(value.node,'Планирую поездку'),
-                                'attempt':attempt+1,'turn_id':owner})
+                                'attempt':attempt+1,'turn_id':owner,'version':s['version']})
+                        before_brief = copy.deepcopy(s['state']['brief'])
                         reply = await compute(s,event,step)
                         s['state'] = clean_tree(reply['state'])
                         s['cart'] = clean_tree(s['cart'])
@@ -224,9 +254,12 @@ async def run_turn(sid,event,idempotency_key):
                         body = {'session_id':sid,'messages':messages,'state':s['state'],'version':s['version']+1,'trace':trace,**reply.get('extra',{})}
                         response = {'status':201 if event['kind'] in ('checkout','post_purchase') else 200,'body':clean_tree(body)}
                         action = (event.get('action') or {}).get('type')
-                        preference = 'chose' if action in ('select_bundle','select_destination') or event['kind']=='checkout' else 'edited' if action=='update_brief' else None
+                        preference = 'chose' if action=='select_bundle' or event['kind'] in ('checkout','closed','cart') else 'rejected' if action=='reject_destination' else 'edited' if action=='update_brief' else None
+                        if set(s['state']['brief'].get('excluded_destinations') or [])-set(before_brief.get('excluded_destinations') or []):
+                            preference = 'rejected'
+                        preference_event = event if preference!='rejected' else {**event,'action':{'type':'reject_destination'}}
                         try:
-                            return STORE.commit_turn(s,event,idempotency_key,owner,response,messages,guards+[('out',output)],
+                            return STORE.commit_turn(s,preference_event,idempotency_key,owner,response,messages,guards+[('out',output)],
                                 order=clean_tree(reply.get('order')),preference=preference)
                         except Conflict:
                             if attempt:
@@ -242,7 +275,11 @@ async def run_turn(sid,event,idempotency_key):
 
 def refusal(sid,event,key,owner,guards,*,digest,user_text=None,text=REFUSAL):
     s = session(sid)
-    messages = [STORE.message('user',user_text or '[запрос отклонён]'),STORE.message('agent',text,trace=[
+    labels = {label for _,v in guards for label in v.get('labels',[])}
+    if labels & {'телефон','паспорт','карта','email','pii'} or any('pii' in label for label in labels):
+        text = 'Не пишите паспорт и карту в чат — их спросим при оформлении. '+text
+    messages = [STORE.message('user',user_text or '[запрос отклонён]'),STORE.message('agent',text,
+        blocks=[{'type':'notice','level':'warn','text':'Ответ проверки безопасности'}],trace=[
         {'node':'guards','summary':'Запрос отклонён'+(' · guards=degraded' if any(v['degraded'] for _,v in guards) else ''),
          'status':'skipped','duration_ms':0}])]
     body = {'session_id':sid,'messages':messages,'state':s['state'],'version':s['version'],'trace':messages[-1]['trace'],'refused':True}

@@ -13,7 +13,7 @@ const TRIP_TYPES: { id: TripType; label: string }[] = [
 ];
 const EDITABLE: (keyof TripBrief)[] = ["origin_city", "month", "date_from", "nights", "adults", "children_ages", "pets",
   "budget_rub", "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "weights", "interests", "transport",
-  "excluded_destinations", "destination_scope"];
+  "excluded_destinations", "destination_scope", "visas", "transport_mode"];
 // подписи пожеланий — тот же словарь, что в services/agent/agent/hints.py
 const INTEREST_NAMES: Record<string, string> = {
   romantic: "Романтика", nightlife: "Ночная жизнь", diving: "Снорклинг и дайвинг", quiet: "Спокойный отдых",
@@ -44,7 +44,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
 
   return (
     <form className="brief" onSubmit={(e) => { e.preventDefault(); if (dirty) onApply(patch); }}>
-      <Field label="Откуда" assumed={assumed("origin_city")}>
+      <Field field="origin_city" label="Откуда" assumed={assumed("origin_city")}>
         <select disabled={draft.transport === "none"} value={draft.origin_city ?? ""} onChange={(e) => set("origin_city", e.target.value || null)}>
           <option value="">—</option>
           {ORIGINS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -58,7 +58,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
             {MONTHS.slice(1).map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
           </select>
         </Field>
-        <Field label="Вылет" assumed={assumed("date_from")}>
+        <Field field="date_from" label="Вылет" assumed={assumed("date_from")}>
           <input type="date" value={draft.date_from ?? ""} onChange={(e) => set("date_from", e.target.value || null)} />
         </Field>
       </div>
@@ -67,7 +67,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
         <Field label="Ночей" assumed={assumed("nights")}>
           <Stepper value={draft.nights ?? 7} min={1} max={30} onChange={(v) => set("nights", v)} />
         </Field>
-        <Field label="Взрослых" assumed={assumed("adults")}>
+        <Field field="adults" label="Взрослых" assumed={assumed("adults")}>
           <Stepper value={draft.adults} min={1} max={8} onChange={(v) => set("adults", v)} />
         </Field>
       </div>
@@ -90,7 +90,7 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
         </div>
       </Field>
 
-      <Field label="Бюджет на всех, ₽" assumed={assumed("budget_rub")}>
+      <Field field="budget_rub" label="Бюджет на всех, ₽" assumed={assumed("budget_rub")}>
         <input type="number" inputMode="numeric" min={0} step={10000} value={draft.budget_rub ?? ""}
           placeholder="без ограничений" onChange={(e) => set("budget_rub", e.target.value ? Number(e.target.value) : null)} />
       </Field>
@@ -111,6 +111,12 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
         </div>
       )}
 
+      <Field field="transport" label="Транспорт">
+        <select value={draft.transport_mode ?? "any"} disabled={draft.transport === "none"}
+          onChange={e => set("transport_mode", e.target.value as TripBrief["transport_mode"])}>
+          <option value="any">Самолёт или поезд</option><option value="flight">Самолёт</option><option value="train">Поезд</option>
+        </select>
+      </Field>
       <div className="brief__row">
         <Field label="Дорога до">
           <select value={draft.max_travel_hours ?? ""} onChange={(e) => set("max_travel_hours", e.target.value ? Number(e.target.value) : null)}>
@@ -139,6 +145,15 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
         </Field>
       )}
 
+      <Field field="destination_scope" label="Место">
+        <input value={draft.destination_scope ?? ""} placeholder="Любое направление" onChange={e => set("destination_scope", e.target.value || null)} />
+      </Field>
+      <div className="field" data-plan-field="visas" tabIndex={-1}><span className="field__label">Есть виза</span>
+        <div className="toggles">{(["schengen", "us", "uk"] as const).map(v => <label key={v} className="toggle">
+          <input type="checkbox" checked={draft.visas?.includes(v) ?? false} onChange={e => set("visas", e.target.checked ? [...(draft.visas ?? []),v] : (draft.visas ?? []).filter(x => x !== v))} />
+          {{ schengen: "Шенген", us: "США", uk: "Великобритания" }[v]}
+        </label>)}</div>
+      </div>
       {!!draft.destination_scope && (
         <div className="excluded">
           <span className="hint">Ищу только: {draft.destination_scope[0].toUpperCase() + draft.destination_scope.slice(1)}</span>
@@ -171,9 +186,9 @@ export function BriefEditor({ brief, busy, onApply }: Props) {
   );
 }
 
-function Field({ label, assumed, children }: { label: string; assumed?: boolean; children: ReactNode }) {
+function Field({ label, assumed, children, field }: { label: string; assumed?: boolean; children: ReactNode; field?: string }) {
   return (
-    <label className={`field${assumed ? " field--assumed" : ""}`}>
+    <label data-plan-field={field} tabIndex={-1} className={`field${assumed ? " field--assumed" : ""}`}>
       <span className="field__label">{label}{assumed && <em>по умолчанию</em>}</span>
       {children}
     </label>

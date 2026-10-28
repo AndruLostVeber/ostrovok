@@ -37,6 +37,9 @@ export function App() {
           <button type="button" className="btn btn--ghost plan-toggle" onClick={() => setPlanOpen(true)}>
             <ClipboardList size={16} /> План{badge && <span className="dot">{badge}</span>}
           </button>
+          <button type="button" className="btn btn--ghost" onClick={() => {
+            if (window.confirm("Удалить все ваши поездки, заказы и предпочтения?")) t.forget();
+          }} disabled={!!t.pending}>Забыть меня</button>
           <button type="button" className="btn btn--ghost" onClick={t.newTrip} disabled={!!t.pending}>
             <RotateCcw size={16} /> <span className="hide-sm">Новая поездка</span>
           </button>
@@ -44,7 +47,15 @@ export function App() {
       </header>
 
       <main className="layout">
-        <Chat t={t} />
+        <Chat t={t} onField={(field) => {
+          setPlanOpen(true);
+          window.setTimeout(() => {
+            const target = document.querySelector<HTMLElement>(`[data-plan-field="${field}"]`);
+            target?.scrollIntoView({ behavior: "smooth", block: "center" });
+            const control = target?.querySelector<HTMLElement>("input,select,button");
+            (control ?? target)?.focus({ preventScroll: true });
+          }, 280);
+        }} />
         <div className={`plan-wrap${planOpen ? " is-open" : ""}`}>
           <div className="plan-backdrop" onClick={() => setPlanOpen(false)} aria-hidden />
           <PlanPanel t={t} onClose={() => setPlanOpen(false)} />

@@ -39,7 +39,9 @@ def test_direct_rest_cart_respects_remaining_deadline(monkeypatch):
     monkeypatch.setenv('TURN_DEADLINE_S','.12')
     with running_stub(AgentStub(Validate=validate)) as target:
         monkeypatch.setenv('AGENT_ADDR',target)
-        response=TestClient(main.app).post('/api/sessions/'+s['id']+'/cart',
+        from app.identity import COOKIE
+        client=TestClient(main.app);client.cookies.set(COOKIE,s['user_id'])
+        response=client.post('/api/sessions/'+s['id']+'/cart',
             json={'bundle_id':s['state']['selected_bundle_id']},headers={'Idempotency-Key':uuid.uuid4().hex})
     assert response.status_code==502
     assert seen['session-id']==s['id'] and seen['trace-id'] and seen['remaining']<=.12

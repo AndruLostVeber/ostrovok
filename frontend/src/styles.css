@@ -441,3 +441,22 @@ button:disabled { cursor: default; opacity: 0.5; }
   .trace__step { grid-template-columns: 1fr auto; }
   .trace__step code, .trace__summary { grid-column: 1 / -1; }
 }
+
+/* Закреплённые известные условия поездки, отдельно от прокручиваемой ленты. */
+.trip-pinned { flex: none; position: sticky; top: 0; z-index: 3; padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.trip-pinned__toggle { display: none; }
+.trip-pinned__fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.trip-pinned__field { display: flex; flex-direction: column; text-align: left; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: var(--surface-2); max-width: 260px; }
+.trip-pinned__field small { color: var(--muted); font-size: 11px; }
+.trip-pinned__field span { font-size: 13px; overflow-wrap: anywhere; }
+.trip-pinned__field.is-assumed { border-style: dashed; border-color: var(--muted); }
+.trip-pinned__field.is-unknown span { color: var(--muted); }
+.trip-pinned__field:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media(max-width: 640px) {
+  .trip-pinned { padding: 6px 12px; }
+  .trip-pinned__toggle { display: flex; width: 100%; justify-content: space-between; border: 0; background: none; color: var(--ink); padding: 3px 0 6px; font-size: 13px; }
+  .trip-pinned__toggle span { color: var(--brand); }
+  .trip-pinned:not(.is-expanded) .trip-pinned__fields { flex-wrap: nowrap; overflow: auto; }
+  .trip-pinned:not(.is-expanded) .trip-pinned__field { flex: none; flex-direction: row; align-items: baseline; }
+  .trip-pinned:not(.is-expanded) .trip-pinned__field small { display: none; }
+}

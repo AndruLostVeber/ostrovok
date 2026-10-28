@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Trip } from "../../hooks/useTrip";
 import type { Action } from "../../types";
 import { MessageView } from "./MessageView";
+import { TripPinned } from "./TripPinned";
 import { StepIndicator } from "./StepIndicator";
 
 // первые два — про Большой Сочи: там у нас подробные данные по районам
@@ -12,7 +13,7 @@ const EXAMPLES = [
   "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет, без долгих перелётов",
 ];
 
-export function Chat({ t }: { t: Trip }) {
+export function Chat({ t, onField }: { t: Trip; onField: (field: string) => void }) {
   const [text, setText] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const lastAgentId = [...t.messages].reverse().find((m) => m.role === "agent")?.id;
@@ -39,6 +40,7 @@ export function Chat({ t }: { t: Trip }) {
 
   return (
     <section className="chat" aria-label="Диалог с агентом">
+      <TripPinned trip={t.trip} onField={onField} />
       <div className="chat__scroll">
         {!userWrote && (
           <div className="hero">
@@ -60,7 +62,7 @@ export function Chat({ t }: { t: Trip }) {
               active={m.id === lastAgentId && !t.pending && !ordered}
               onAction={onAction} onAnswers={t.answerAll} />
           ))}
-          {t.pending && <StepIndicator kind={t.pending} />}
+          {t.pending && <StepIndicator kind={t.pending} steps={t.steps} streamAvailable={t.streamAvailable} />}
           {t.error && (
             <div className="notice notice--error" role="alert">
               <span>{t.error}</span>
