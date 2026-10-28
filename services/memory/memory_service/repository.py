@@ -14,8 +14,15 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
 
-def lock(c, key):
+def lock(c, key, fence=None):
+    if fence is not None:
+        fence.check()
+        remaining = fence.timeout_ms()
+        if remaining is not None:
+            c.execute(text("SELECT set_config('statement_timeout',:timeout,true)"), {'timeout':str(remaining)})
     c.execute(text('select pg_advisory_xact_lock(hashtextextended(:key,0))'), {'key': 'memory:'+key})
+    if fence is not None:
+        fence.check()
 
 
 def profile_from_events(events):
@@ -62,13 +69,23 @@ class Repository:
         self.engine = engine(url or os.getenv('MEMORY_DATABASE_URL') or os.environ['DATABASE_URL'])
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, fence=None):
+        if fence is not None:
+            fence.check()
         if inbox.TEST_CONNECTION is not None:
             with inbox._lock, inbox.TEST_CONNECTION.begin_nested():
+                if fence is not None:
+                    fence.check()
                 yield inbox.TEST_CONNECTION
+                if fence is not None:
+                    fence.check()
         else:
             with self.engine.begin() as c:
+                if fence is not None:
+                    fence.check()
                 yield c
+                if fence is not None:
+                    fence.check()
 
     @staticmethod
     def _user(c, uid):
@@ -93,15 +110,17 @@ class Repository:
             {'id': event_id, 'topic': topic, 'payload': encoded(payload), 'sid': payload.get('session_id') or None,
              'uid': payload.get('user_id') or None, 'generation': generation}).scalar_one_or_none() is not None
 
-    def append(self, payload):
+    def append(self, payload, fence=None):
         sid, uid = payload['session_id'], payload.get('user_id') or ''
-        with self.transaction() as c:
-            lock(c, 'event:'+payload['message_id'])
+        with self.transaction(fence) as c:
+            if uid:
+                lock(c, 'user:'+uid, fence)
+            lock(c, 'event:'+payload['message_id'], fence)
             if c.execute(text('SELECT 1 FROM memory.inbox WHERE event_id=:id'), {'id': payload['message_id']}).first():
                 return False
-            if uid:
-                lock(c, 'user:'+uid)
-            lock(c, 'session:'+sid)
+            lock(c, 'session:'+sid, fence)
+            if fence is not None:
+                fence.check()
             generation = self._session(c, sid, uid)
             return self._insert(c, payload['message_id'], 'Append', payload, generation)
 
@@ -155,23 +174,33 @@ class Repository:
             c.execute(text("""INSERT INTO memory.profiles(user_id,data) VALUES(:uid,CAST(:data AS jsonb))
                 ON CONFLICT(user_id) DO UPDATE SET data=memory.profiles.data || EXCLUDED.data,updated_at=now()"""), {'uid': uid, 'data': encoded(derived)})
 
-    def remember(self, payload):
+    def remember(self, payload, fence=None):
         uid, sid = payload.get('user_id'), payload.get('session_id')
-        with self.transaction() as c:
-            lock(c, 'event:'+payload['event_id'])
+        with self.transaction(fence) as c:
             if uid:
-                lock(c, 'user:'+uid)
+                lock(c, 'user:'+uid, fence)
+            lock(c, 'event:'+payload['event_id'], fence)
             if sid:
-                lock(c, 'session:'+sid)
+                lock(c, 'session:'+sid, fence)
+            if fence is not None:
+                fence.check()
             if not self._insert(c, payload['event_id'], 'Remember', payload):
                 return False
             self._remember(c, payload)
             c.execute(text('UPDATE memory.inbox SET processed_at=now() WHERE event_id=:id'), {'id': payload['event_id']})
             return True
 
-    def session_generation(self, sid):
+    def session_owner(self, sid):
         with self.transaction() as c:
-            return c.execute(text('SELECT generation FROM memory.stm_sessions WHERE session_id=:sid'), {'sid': sid}).scalar_one_or_none()
+            row = c.execute(text('SELECT user_id FROM memory.stm_sessions WHERE session_id=:sid'), {'sid': sid}).first()
+            return (row is not None, row[0] or '' if row is not None else '')
+
+    def context_state(self, sid):
+        with self.transaction() as c:
+            row = c.execute(text("""SELECT generation, EXISTS(SELECT 1 FROM memory.inbox
+                WHERE session_id=:sid AND processed_at IS NULL AND topic IN ('Append','Reset')) AS pending
+                FROM memory.stm_sessions WHERE session_id=:sid"""), {'sid': sid}).first()
+            return (row[0], row[1]) if row is not None else (None, True)
 
     def profile(self, uid):
         with self.transaction() as c:
@@ -206,22 +235,23 @@ class Repository:
             row = c.execute(text('SELECT * FROM memory.inbox WHERE event_id=:id AND processed_at IS NULL FOR UPDATE'), {'id': event_id}).mappings().first()
             if row is None:
                 return
-            # Новый Append не обгоняет отложенную доставку более старого события.
-            if sid:
-                first = c.execute(text('SELECT event_id FROM memory.inbox WHERE session_id=:sid AND processed_at IS NULL ORDER BY seq LIMIT 1'), {'sid': sid}).scalar_one_or_none()
-                if first != event_id:
-                    return
-            if row['topic'] == 'Remember':
-                self._remember(c, row['payload'])
-            elif row['topic'] in {'Append', 'Reset'}:
-                generation = c.execute(text('SELECT generation FROM memory.stm_sessions WHERE session_id=:sid'), {'sid': sid}).scalar_one_or_none()
-                if generation is None and row['topic'] == 'Append':
-                    generation = self._session(c, sid, uid)
-                if generation == row['generation']:
-                    count = stm.append(sid, generation, row['payload']) if row['topic'] == 'Append' else stm.reset(sid, generation)
-                    if count:
-                        c.execute(text('UPDATE memory.stm_sessions SET needs_compact=true WHERE session_id=:sid'), {'sid': sid})
-            c.execute(text('UPDATE memory.inbox SET processed_at=now() WHERE event_id=:id'), {'id': event_id})
+            # Доставляем весь предшествующий префикс, иначе конкурентные RPC пропустят
+            # старшие события и вернут ACK, оставив доступный Redis с частичной историей.
+            rows = c.execute(text("""SELECT * FROM memory.inbox WHERE session_id=:sid
+                AND processed_at IS NULL AND seq<=:seq ORDER BY seq LIMIT 100 FOR UPDATE"""),
+                {'sid': sid, 'seq': row['seq']}).mappings().all() if sid else [row]
+            for item in rows:
+                if item['topic'] == 'Remember':
+                    self._remember(c, item['payload'])
+                elif item['topic'] in {'Append', 'Reset'}:
+                    generation = c.execute(text('SELECT generation FROM memory.stm_sessions WHERE session_id=:sid'), {'sid': sid}).scalar_one_or_none()
+                    if generation is None and item['topic'] == 'Append':
+                        generation = self._session(c, sid, uid)
+                    if generation == item['generation']:
+                        count = stm.append(sid, generation, item['payload']) if item['topic'] == 'Append' else stm.reset(sid, generation)
+                        if count:
+                            c.execute(text('UPDATE memory.stm_sessions SET needs_compact=true WHERE session_id=:sid'), {'sid': sid})
+                c.execute(text('UPDATE memory.inbox SET processed_at=now() WHERE event_id=:id'), {'id': item['event_id']})
 
     def compact_candidates(self):
         with self.transaction() as c:
@@ -233,26 +263,36 @@ class Repository:
             if not stm.pending(sid):
                 c.execute(text('UPDATE memory.stm_sessions SET needs_compact=false WHERE session_id=:sid AND generation=:g'), {'sid': sid, 'g': generation})
 
-    def reset(self, sid):
-        with self.transaction() as c:
-            lock(c, 'session:'+sid)
-            self._session(c, sid, '')
+    def reset(self, sid, fence=None):
+        with self.transaction(fence) as c:
+            owner = c.execute(text('SELECT user_id FROM memory.stm_sessions WHERE session_id=:sid'), {'sid': sid}).first()
+            if owner is None:
+                return None
+            if owner[0]:
+                lock(c, 'user:'+owner[0], fence)
+            lock(c, 'session:'+sid, fence)
+            current = c.execute(text('SELECT user_id FROM memory.stm_sessions WHERE session_id=:sid FOR UPDATE'), {'sid': sid}).first()
+            if current is None or current[0] != owner[0]:
+                return None  # Forget удалил сессию; Reset не создаёт её заново.
+            if fence is not None:
+                fence.check()
             generation = c.execute(text('UPDATE memory.stm_sessions SET generation=generation+1,needs_compact=false WHERE session_id=:sid RETURNING generation'), {'sid': sid}).scalar_one()
             c.execute(text("UPDATE memory.inbox SET processed_at=now() WHERE session_id=:sid AND topic IN ('Append','Reset')"), {'sid': sid})
             event_id = 'reset:'+uuid.uuid4().hex
             self._insert(c, event_id, 'Reset', {'session_id': sid}, generation)
             return event_id
 
-    def forget(self, uid, stm):
+    def forget(self, uid, stm, fence=None):
         if not uid:
             return
-        with self.transaction() as c:
-            lock(c, 'user:'+uid)
+        with self.transaction(fence) as c:
+            lock(c, 'user:'+uid, fence)
             sessions = [r[0] for r in c.execute(text('SELECT session_id FROM memory.stm_sessions WHERE user_id=:uid ORDER BY session_id'), {'uid': uid})]
-            # Порядок блокировок совпадает с Append/Remember; generation CAS не даёт вернуть удалённые ключи.
             for sid in sessions:
-                lock(c, 'session:'+sid)
-            stm.forget(sessions)  # If Redis is unavailable rollback: caller receives no false erasure ACK.
+                lock(c, 'session:'+sid, fence)
+            if fence is not None:
+                fence.check()
+            stm.forget(sessions)  # При недоступном Redis откатываем PG и не подтверждаем полное удаление.
             c.execute(text("DELETE FROM memory.inbox WHERE user_id=:uid OR payload->>'user_id'=:uid OR session_id IN (SELECT session_id FROM memory.stm_sessions WHERE user_id=:uid)"), {'uid': uid})
             c.execute(text('DELETE FROM memory.users WHERE id=:uid'), {'uid': uid})
 
