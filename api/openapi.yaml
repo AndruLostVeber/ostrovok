@@ -566,7 +566,7 @@ components:
       type: object
       required: [regime]
       properties:
-        regime: { type: string, enum: [none, free, on_arrival, evisa, visa] }
+        regime: { type: string, enum: [none, free, on_arrival, evisa, visa, held] }
         max_days: { type: [integer, "null"] }
         note: { type: string }
 

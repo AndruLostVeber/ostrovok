@@ -6,6 +6,8 @@ COPY services/agent/requirements*.txt services/agent/
 COPY services/parsing/requirements.txt services/parsing/
 COPY services/gateway/requirements.txt services/gateway/
 COPY services/llm/requirements.txt services/llm/
+COPY services/memory/requirements.txt services/memory/
+COPY services/guards/requirements.txt services/guards/
 COPY requirements-dev.txt .
 RUN pip install -r requirements-dev.txt
 WORKDIR /repo

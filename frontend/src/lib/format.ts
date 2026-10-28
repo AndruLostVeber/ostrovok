@@ -66,6 +66,7 @@ export function visaLabel(visa: Visa): { text: string; tone: "ok" | "warn" | "er
     case "free": return { text: "Без визы", tone: "ok" };
     case "on_arrival": return { text: "Виза по прилёту", tone: "ok" };
     case "evisa": return { text: "Э-виза заранее", tone: "warn" };
+    case "held": return { text: visa.note || "Подойдёт имеющаяся виза", tone: "ok" };
     default: return { text: "Нужна виза", tone: "err" };
   }
 }

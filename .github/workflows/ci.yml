@@ -38,6 +38,7 @@ jobs:
           load: true
       - name: Tests and contracts
         run: |
+          python3 scripts/check_phase2_contracts.py
           touch tests/.image-built
           make test
           make schemas

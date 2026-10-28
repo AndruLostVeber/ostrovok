@@ -9,7 +9,7 @@ export interface Chip { slot: string; label: string; assumed: boolean }
 export interface Option { id: string; label: string; hint?: string }
 
 export interface Climate { month: number; air_max_c: number; sea_c: number | null; rainy_days: number; source: string }
-export interface Visa { regime: "none" | "free" | "on_arrival" | "evisa" | "visa"; max_days?: number | null; note?: string }
+export interface Visa { regime: "none" | "free" | "on_arrival" | "evisa" | "visa" | "held"; max_days?: number | null; note?: string }
 export interface DestinationCard {
   destination_id: string; city: string; country: string; why: string[]; warnings?: string[];
   climate: Climate; travel: { mode: string; hours: number; stops: number } | null; price_from_rub: number;

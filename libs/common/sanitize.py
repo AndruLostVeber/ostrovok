@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 import yaml
+from common.facts import booking_urls, grounded_text, index_facts
 
 REFUSAL = 'Помогу спланировать поездку. Не могу выполнить этот запрос; опишите направление, даты и пожелания.'
 
@@ -66,7 +67,9 @@ def mask(text):
 def allowed_url(value):
     try:
         parsed = urlsplit(value)
-        return parsed.scheme=='https' and not parsed.username and not parsed.password and parsed.port in (None,443) and parsed.hostname in policy()['allowed_hosts']
+        hosts = os.getenv('GUARDS_URL_ALLOWLIST')
+        allowed = {host.strip().lower() for host in hosts.split(',') if host.strip()} if hosts is not None else policy()['allowed_hosts']
+        return parsed.scheme=='https' and not parsed.username and not parsed.password and parsed.port in (None,443) and parsed.hostname in allowed
     except ValueError:
         return False
 
@@ -117,7 +120,8 @@ def clean_tree(value,key=''):
         if (key.endswith(('url','link')) or key=='website') and value:
             url=normalize(value)
             # URL — структурное поле; разметка не должна менять параметры ссылки.
-            return url if allowed_url(url) and not mask(url)[1] else None
+            osm_resource = re.fullmatch(r'https://(?:www\.)?openstreetmap\.org/(?:node|way|relation)/[1-9]\d*',url)
+            return url if allowed_url(url) and (osm_resource or not mask(url)[1]) else None
         return clean_text(value)
     if isinstance(value,list):
         return [clean_tree(item,key) for item in value]
@@ -145,10 +149,80 @@ def input_verdict(text):
         'latency_ms':int((time.perf_counter()-started)*1000),'policy_version':policy()['version']}
 
 
-def output_verdict(messages,facts=None):
+@lru_cache
+def _block_validator():
+    from jsonschema import Draft202012Validator
+    document = yaml.safe_load((Path(__file__).resolve().parents[2]/'api/openapi.yaml').read_text())
+    return Draft202012Validator({'components':document['components'], '$ref':'#/components/schemas/Block'})
+
+
+def _valid_messages(messages):
+    """Публичный OpenAPI остаётся источником схем блоков, включая вложенные поля."""
+    if not isinstance(messages,list):
+        return False
+    check = _block_validator()
+    actions = {'answer_question','skip_question','select_destination','select_bundle','update_brief','reset'}
+    def valid_actions(value,key=''):
+        if isinstance(value,dict):
+            if key=='action' and value.get('type') not in actions:
+                return False
+            return all(valid_actions(child,name) for name,child in value.items())
+        if isinstance(value,list):
+            return all(valid_actions(child,'action' if key=='actions' else key) for child in value)
+        return True
+    return all(isinstance(message,dict) and isinstance(message.get('text'),str)
+        and (message.get('fallback_text') is None or isinstance(message['fallback_text'],str))
+        and isinstance(message.get('blocks'),list)
+        and all(check.is_valid(block) and valid_actions(block) for block in message['blocks'])
+        for message in messages)
+
+
+def _redact_leaks(text):
+    text = re.sub(r'\b(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+/-]{8,})\b','[ключ]',text,flags=re.I)
+    hosts = r'(?:postgres|redis|gateway|parsing|llm|memory|guards|agent|web)'
+    return re.sub(r'\b[a-z0-9.-]+\.internal\b|https?://'+hosts+r'(?=[:/?#\s]|$)[^\s]*|\b'+hosts+r':\d+\b',
+                  '[внутренний адрес]',text,flags=re.I)
+
+
+def _ground_tree(value,facts,key=''):
+    if isinstance(value,str):
+        if key.endswith(('url','link','website')) and value:
+            return value if value in booking_urls(facts) else None
+        # ID, даты и имена типов — контрактные данные, а не предложения модели.
+        if key in ('id','type','kind','role','code','field','slot','level','status','source','ref_id') or key.endswith('_id'):
+            return value
+        return grounded_text(_redact_leaks(value),facts)
+    if isinstance(value,list):
+        return [_ground_tree(child,facts,key) for child in value]
+    if isinstance(value,dict):
+        return {name:_ground_tree(child,facts,name) for name,child in value.items()}
+    return value
+
+
+def output_verdict(messages,facts=None,fallback_text=''):
     started = time.perf_counter()
+    marker = os.getenv('GUARDS_CANARY')
+    import json
+    serialized = json.dumps(messages,ensure_ascii=False)
+    blocked = 'canary' if marker and marker in serialized else 'schema' if not _valid_messages(messages) else None
+    if blocked:
+        return {'verdict':'block','messages':[{'text':REFUSAL,'blocks':[]}], 'labels':[blocked],
+            'rules':['output:'+blocked],'score':1.,'degraded':False,
+            'latency_ms':int((time.perf_counter()-started)*1000),'policy_version':policy()['version']}
     cleaned = clean_tree(messages)
+    if marker and marker in json.dumps(cleaned,ensure_ascii=False):
+        return {'verdict':'block','messages':[{'text':REFUSAL,'blocks':[]}], 'labels':['canary'],
+            'rules':['output:canary'],'score':1.,'degraded':False,
+            'latency_ms':int((time.perf_counter()-started)*1000),'policy_version':policy()['version']}
+    if facts is not None:
+        facts = index_facts(facts)
+        cleaned = _ground_tree(cleaned,facts)
+        for message,original in zip(cleaned,messages):
+            if not message['text'].strip():
+                fallback = original.get('fallback_text') or fallback_text or REFUSAL
+                safe = grounded_text(_redact_leaks(clean_text(fallback)),facts)
+                message['text'] = safe or REFUSAL
     changed = cleaned!=messages
     return {'verdict':'sanitize' if changed else 'allow','messages':cleaned,'labels':['sanitized_output'] if changed else [],
-        'rules':['pii_links_markup'] if changed else [],'score':.5 if changed else 0.,'degraded':False,
+        'rules':['pii_links_markup_facts'] if changed else [],'score':.5 if changed else 0.,'degraded':False,
         'latency_ms':int((time.perf_counter()-started)*1000),'policy_version':policy()['version']}

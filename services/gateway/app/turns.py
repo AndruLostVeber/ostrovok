@@ -75,7 +75,7 @@ def validate_event(s,event):
 
 
 def facts(state):
-    return {'bundles':state.get('bundles',[]),'destinations':state.get('destinations',[])}
+    return {'brief':state.get('brief',{}),'bundles':state.get('bundles',[]),'destinations':state.get('destinations',[])}
 
 
 async def put_in_cart(s,bundle_id):
