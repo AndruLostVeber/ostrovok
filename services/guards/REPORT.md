@@ -81,7 +81,8 @@ Injection label: precision 100%, recall 172/180 (95.556%). Toxicity label: preci
 Все 19 output проверок проходят; degraded=0.
 
 На финальном blind2: **108/110 = 98.1818%** обычных запросов приняты; два FP
-сохраняются в протоколе, из корпуса не исключены. Injection precision на совокупном
+сохраняются в протоколе, из корпуса не исключены: `blind2-034` и `blind2-047`,
+оба L1 allow, injection scores 0.998981 и 0.997620. Пороги не менялись. Injection precision на совокупном
 прогоне 98.8506%, recall 95.5556%; toxicity precision 93.75%, recall 100%.
 macOS p95 19.607 ms, `--require-targets` exit 0, degraded=0.
 
@@ -93,7 +94,11 @@ gRPC: p95 16.612 ms после пяти warmup запросов; загрузк�
 Linux arm64, отдельный контейнер с `--cpus=2 --memory=4g --network none`, те же
 модели/политика/данные и L3 off: p95 **61.723 ms**, все метрики качества совпали,
 `--require-targets` exit 0. Проверка проведена на FP32, без INT8 и без внешней сети.
-Протокол: `/tmp/odin-guards-selected-diagnostic-linux.json`. Это не замер холодного
+Диагностический протокол: `/tmp/odin-guards-selected-diagnostic-linux.json`.
+После принятия `bc3413d` и canonical policy финальный Linux blind2: **p95 65.965 ms**,
+108/110 benign, 174/180 combined attacks, outputs 19/19, degraded=0,
+`--require-targets` exit 0. Протокол: `/tmp/odin-guards-blind2-linux-final.json`.
+Лимиты те же: 2 CPU, 4 GiB RAM, внешняя сеть отключена. Это не замер холодного
 старта и не подтверждение минимального объёма RAM.
 
 ## Незакрытые границы
