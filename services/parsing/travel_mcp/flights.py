@@ -1,22 +1,8 @@
-"""Поставщики перелётов. Агенту всё равно, откуда рейс: формат один (docs/MCP_TOOLS.md, search_transport).
-
-- AviasalesProvider — настоящие рейсы из кэша Travelpayouts в БД (offer_store.py): номер рейса,
-  авиакомпания, время и ссылка на этот билет на Aviasales. БД наполняет data/build_flights.py заранее,
-  а с AVIASALES_TOKEN в окружении — и сам travel-mcp: маршрут и дата — один запрос (refresh), кэш 6 часов.
-- календарь Aviasales (aviasales_live.py) — без токена, минимальная цена на дату; генератор даёт
-  время и слоты, а цену самого дешёвого слота ставит ровно по календарю.
-- синтетика — генератор в catalog.py, он же запасной путь для маршрутов и дат без данных.
-
-Ссылка booking_url есть у каждого рейса: у настоящего — на этот билет (?t=…), у остальных — на поиск по дате:
-без токена конкретных билетов не узнать — выдача Aviasales за reCAPTCHA, а календарь цен знает только цену дня.
-
-Выбор — переменная FLIGHTS_SOURCE:
-  auto (по умолчанию) — реальные там, где собраны, иначе генератор;
-  synthetic           — всегда генератор (воспроизводимое демо, тесты);
-  aviasales           — только реальные: нет данных на маршрут — рейсов не будет.
-
-Цена Travelpayouts — за одного пассажира в одну сторону, поэтому умножается на pax,
-как и в генераторе. Поле source в сегменте говорит интерфейсу, что помечать демо, а что нет.
+import contextvars
+"""Документированный Travelpayouts Data API: токен + TRAVELPAYOUTS_LIVE=on.
+Кэш исходных рейсов в PostgreSQL; нормализованные сегменты дополнительно сохраняет
+каталог перед ответом. Нет живых данных — явный synthetic fallback, без календаря сайта.
+HTTP имеет единственный слой common.retry и бюджет 7.5 секунд, включая паузы.
 """
 
 import gzip
@@ -24,7 +10,6 @@ import json
 import logging
 import os
 import re
-from sqlalchemy.exc import SQLAlchemyError
 import threading
 import urllib.error
 import urllib.parse
@@ -34,7 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import aviasales_live, offer_store
+from travel_mcp import aviasales_live, offer_store, network
 
 log = logging.getLogger("travel_mcp.flights")
 _conn: offer_store.Store | None = None
@@ -87,17 +72,16 @@ def fetch_day(origin: str, destination: str, day: date) -> list[dict] | None:
     req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}", headers={
         "X-Access-Token": token(), "Accept-Encoding": "gzip", "User-Agent": USER_AGENT})  # токен — не в URL
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-            raw = resp.read()
-            if resp.headers.get("Content-Encoding") == "gzip":
-                raw = gzip.decompress(raw)
-            payload = json.loads(raw)
+        raw,headers = network.read(req,timeout=2,attempts=3,budget=7.5)
+        if headers.get("Content-Encoding") == "gzip":
+            raw = gzip.decompress(raw)
+        payload = json.loads(raw)
     except urllib.error.HTTPError as e:
         log.warning("Travelpayouts %s→%s %s: HTTP %s%s", origin, destination, day, e.code,
                     " — проверьте AVIASALES_TOKEN" if e.code == 401 else "")
         return None
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
-        log.info("Travelpayouts %s→%s %s: %s", origin, destination, day, e)
+        log.info("Travelpayouts: %s", type(e).__name__)
         return None
     if not payload.get("success", True):
         return None
@@ -115,21 +99,33 @@ def refresh(data_dir: Path, origin: str, destination: str, day: date) -> None:
     with _lock:
         if offer_store.fetched_recently(conn, origin, destination, period, MAX_AGE_HOURS):
             return
-    rows = fetch_day(origin, destination, day)
-    if rows is None:
-        offer_store.log_error(conn, "travelpayouts", "flight", offer_store.request_key(origin,destination,period))
+    # Рейтинг внутри хода кэшируется; соседний prefetch worker уже мог открыть breaker.
+    if offer_store.circuit_open('travelpayouts','flight',conn):
         return
+    import time
+    started = time.monotonic()
+    with network.measured() as metrics:
+        rows = fetch_day(origin,destination,day)
     with _lock:
-        offer_store.upsert(conn, [r for r in rows if r["depart_date"] == day.isoformat()])
-        offer_store.log_fetch(conn, origin, destination, period, len(rows))
+        if rows is None:
+            with conn.transaction() as connection:
+                offer_store.record_fetch(connection,'travelpayouts','flight',
+                    offer_store.request_key(origin,destination,period),{},'error',attempts=metrics['attempts'],
+                    http_code=metrics['http_code'],latency_ms=int((time.monotonic()-started)*1000))
+            return
+        offer_store.store_flight_fetch(conn,origin,destination,period,
+            [r for r in rows if r['depart_date']==day.isoformat()],metrics,
+            int((time.monotonic()-started)*1000))
 
 
 def prefetch(data_dir: Path, routes: list[tuple[str, str, date]]) -> None:
     """Рейсы для экрана направлений — параллельно, как календарь цен."""
-    if not live_enabled():
+    if not live_enabled() or offer_store.circuit_open('travelpayouts','flight',_store(data_dir)):
         return
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        list(pool.map(lambda r: refresh(data_dir, *r), set(routes)))
+        jobs = [pool.submit(contextvars.copy_context().run,refresh,data_dir,*route) for route in set(routes)]
+        for job in jobs:
+            job.result()
 
 
 def available(data_dir: Path) -> bool:
@@ -160,6 +156,9 @@ def booking_url(row: dict, src: dict, dst: dict, day: date, adults: int = 1) -> 
     else:
         # формат поиска Aviasales: ORIGIN + ДДММ + DEST + число взрослых; у Поляны и Шерегеша — их аэропорты
         url = f"{SEARCH_HOST}/search/{aviasales_live.airport(src)}{day:%d%m}{aviasales_live.airport(dst)}{max(1, adults)}"
+    # Ссылки из DB уже абсолютные; число взрослых меняется и для них.
+    if url.startswith(SEARCH_HOST+'/search/'):
+        url = re.sub(r"(/search/[A-Z]{3}\d{4}[A-Z]{3})\d+",rf"\g<1>{max(1,adults)}",url,count=1)
     marker = os.getenv("AVIASALES_MARKER", "").strip()
     if marker and "marker=" not in url:
         url += ("&" if "?" in url else "?") + f"marker={marker}"
@@ -167,7 +166,7 @@ def booking_url(row: dict, src: dict, dst: dict, day: date, adults: int = 1) -> 
 
 
 def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
-             fallback_min: int, limit: int = 3) -> list[dict]:
+             fallback_min: int, limit: int = 3) -> list[dict] | None:
     """Реальные рейсы маршрута на дату в формате каталога. Пусто — зовущий берёт генератор."""
     if source() == "synthetic":
         return []
@@ -177,7 +176,13 @@ def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
     if conn is None:
         return []
     with _lock:
-        rows = offer_store.segments(conn, origin, destination, day, limit=limit)
+        rows = offer_store.segments(conn,origin,destination,day,limit=limit)
+        if not rows and live_enabled():
+            rows = offer_store.stale_segments(conn,origin,destination,day,limit)
+            if not rows and (offer_store.circuit_open('travelpayouts','flight',conn) or
+                    offer_store.last_status(conn,'travelpayouts','flight',
+                        offer_store.request_key(origin,destination,'day:'+day.isoformat()))=='error'):
+                return None  # Ошибка источника не является успешной пустой выдачей PA1.
 
     out = []
     for row in rows:
@@ -207,6 +212,8 @@ def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
             "source": "aviasales",
             "demo_fields": ["baggage"],
             "found_at": row.get("found_at"),
+            "fetched_at": row.get("fetched_at"),
+            "stale": offer_store.stamp(row['fetched_at']) < offer_store.stamp()-timedelta(hours=MAX_AGE_HOURS),
             "booking_url": booking_url(row, src, dst, day, int(pax)),
         })
     return out

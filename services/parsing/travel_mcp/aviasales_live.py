@@ -1,18 +1,13 @@
-"""Живые цены Aviasales без токена: календарь минимальных цен, который сайт рисует над выдачей.
-
-tickets-api.aviasales.ru/search/prices/ribbon отдаёт минимальную цену на каждый день месяца —
-за одного взрослого, в одну сторону, эконом. Времени вылета и авиакомпании там нет: только цена.
-Эндпоинт публичный, но не документирован — может поменяться; тогда работаем на генераторе.
-
-Ходим в сеть один раз на маршрут и месяц, результат кладём в PostgreSQL (offer_store, сутки).
-Для экрана направлений месяцы забираются параллельно (prefetch) — иначе первый ответ ждал бы
-десятки последовательных запросов. FLIGHTS_LIVE=off — не ходить в сеть (тесты, офлайн-демо).
+import contextvars
+import time
+"""Архивный парсер календаря Aviasales: production enabled=False независимо от env.
+Недокументированный endpoint не используется каталогом. Сохранён для unit-fixtures;
+его HTTP всё равно ограничен common.retry, результаты и ошибки хранятся в PostgreSQL.
 """
 
 import json
 import logging
 import os
-from sqlalchemy.exc import SQLAlchemyError
 import threading
 import urllib.error
 import urllib.parse
@@ -21,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
-from travel_mcp import offer_store
+from travel_mcp import offer_store, network
 
 log = logging.getLogger("travel_mcp.aviasales_live")
 
@@ -36,7 +31,9 @@ _conn: offer_store.Store | None = None
 
 
 def enabled() -> bool:
-    return os.getenv("FLIGHTS_LIVE", "off").lower() not in ("off", "0", "false", "no")
+    # Недокументированный endpoint сайта: env не является разрешением на сбор.
+    return False
+
 
 
 def airport(place: dict) -> str:
@@ -78,10 +75,10 @@ def fetch_month(origin: str, destination: str, period: str) -> dict[str, int] | 
     req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}",
                                  headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-            data = json.loads(resp.read())
+        raw,_ = network.read(req,timeout=2.5,attempts=2,budget=5.5)
+        data = json.loads(raw)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
-        log.info("календарь цен %s→%s %s: %s", origin, destination, period, e)
+        log.info("календарь цен: %s", type(e).__name__)
         return None
     return parse(data)
 
@@ -103,15 +100,22 @@ def month(data_dir: Path, origin: str, destination: str, period: str) -> dict[st
         conn = _db(data_dir)
         cached = offer_store.load_calendar(conn, origin, destination, period, MAX_AGE_HOURS) if conn else None
     if cached is None and enabled():
-        fetched = fetch_month(origin, destination, period)
+        started=time.monotonic()
+        with network.measured() as metrics:
+            fetched=fetch_month(origin,destination,period)
         if fetched is not None:
             cached = fetched
             with _lock:
                 if conn:
-                    offer_store.save_calendar(conn, origin, destination, period, fetched)
+                    offer_store.save_calendar(conn,origin,destination,period,fetched,**metrics,
+                        latency_ms=int((time.monotonic()-started)*1000))
                     cached = offer_store.load_calendar(conn, origin, destination, period, MAX_AGE_HOURS)
     if cached is None and conn is not None and enabled():
-        offer_store.log_error(conn,"aviasales_calendar","calendar",offer_store.request_key(origin,destination,"calendar:"+period))
+        with conn.transaction() as connection:
+            offer_store.record_fetch(connection,'aviasales_calendar','calendar',
+                offer_store.request_key(origin,destination,'calendar:'+period),{},'error',**metrics,
+                latency_ms=int((time.monotonic()-started)*1000))
+        cached=offer_store.load_calendar(conn,origin,destination,period,None)
     return cached if cached is not None else {}
 
 
@@ -121,7 +125,9 @@ def prefetch(data_dir: Path, routes: list[tuple[str, str, date]]) -> None:
     if not keys:
         return
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        list(pool.map(lambda k: month(data_dir, *k), keys))
+        jobs = [pool.submit(contextvars.copy_context().run,month,data_dir,*key) for key in keys]
+        for job in jobs:
+            job.result()
 
 
 def price(data_dir: Path, origin: str, destination: str, day: date) -> int | None:

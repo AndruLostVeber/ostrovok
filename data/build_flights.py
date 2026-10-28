@@ -38,16 +38,15 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "services" / "parsing"))
+sys.path.insert(0,str(ROOT/"libs"))
+sys.path.insert(0,str(ROOT/"services"/"parsing"))
 
-from travel_mcp import offer_store  # noqa: E402
+from travel_mcp import offer_store,network  # noqa: E402
 
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT / "data"))
 API = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates"
 USER_AGENT = "odin-zapros/1.0 (hackathon prototype)"
 PAUSE_S = 1.0       # вежливая пауза между запросами
-RETRIES = 3
-TIMEOUT_S = 20
 
 
 class ApiError(RuntimeError):
@@ -61,30 +60,19 @@ def _get(params: dict, token: str) -> dict:
         "Accept-Encoding": "gzip",
         "User-Agent": USER_AGENT,
     })
-    last = None
-    for attempt in range(1, RETRIES + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-                raw = resp.read()
-                if resp.headers.get("Content-Encoding") == "gzip":
-                    raw = gzip.decompress(raw)
-                return json.loads(raw)
-        except urllib.error.HTTPError as e:
-            last = e
-            if e.code == 401:
-                raise ApiError("токен не принят (401): проверьте AVIASALES_TOKEN") from e
-            if e.code not in (429, 500, 502, 503, 504):
-                raise ApiError(f"HTTP {e.code} от API") from e
-            time.sleep(PAUSE_S * 2 ** attempt)  # 429 и 5xx — ждём дольше и пробуем снова
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-            last = e
-            time.sleep(PAUSE_S * attempt)
-    raise ApiError(f"не удалось получить данные после {RETRIES} попыток: {last}")
+    try:
+        raw,headers=network.read(req,timeout=2,attempts=3,budget=7.5)
+        if headers.get('Content-Encoding')=='gzip':
+            raw=gzip.decompress(raw)
+        return json.loads(raw)
+    except (urllib.error.URLError,TimeoutError,OSError,ValueError) as exc:
+        code=getattr(exc,'code',None)
+        raise ApiError(f"источник недоступен: HTTP {code}" if code else type(exc).__name__) from exc
 
 
 def _rows(payload: dict, origin: str, destination: str) -> list[dict]:
     if not payload.get("success", True):
-        raise ApiError(f"API вернул ошибку: {payload.get('error')}")
+        raise ApiError('API вернул признак ошибки')
     return offer_store.rows_from_api(payload, origin, destination)
 
 
@@ -159,13 +147,21 @@ def main() -> int:
                 continue
             for month in months:
                 try:
-                    rows = fetch_route(token, origin, destination, month, args.limit)
+                    started=time.monotonic()
+                    with network.measured() as metrics:
+                        rows=fetch_route(token,origin,destination,month,args.limit)
                 except ApiError as e:
+                    with conn.transaction() as connection:
+                        offer_store.record_fetch(connection,'travelpayouts','flight',
+                            offer_store.request_key(origin,destination,month),
+                            {'origin':origin,'destination':destination,'period':month},'error',
+                            attempts=metrics['attempts'],http_code=metrics['http_code'],
+                            latency_ms=int((time.monotonic()-started)*1000))
                     failed += 1
                     print(f"  {origin}→{destination} {month}: {e}", file=sys.stderr)
                     continue
-                n = offer_store.upsert(conn, rows)
-                offer_store.log_fetch(conn, origin, destination, month, n)
+                n=offer_store.store_flight_fetch(conn,origin,destination,month,rows,metrics,
+                    int((time.monotonic()-started)*1000))
                 total += n
                 print(f"  {origin}→{destination} {month}: {n} рейсов")
                 time.sleep(PAUSE_S)
