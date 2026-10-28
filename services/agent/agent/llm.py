@@ -1,11 +1,19 @@
 """Тонкий клиент LLM; ключи и провайдеры находятся только в llm-сервисе."""
 import contextvars
 import os
+import json
 from common.grpc import SCHEMA_VERSION, channel, metadata, session_id, user_id, timeout
 from common.generated import llm_pb2 as pb, llm_pb2_grpc as rpc
 from common.json import extract_json
 
 _mode = contextvars.ContextVar("llm_mode", default="none")
+_completion = contextvars.ContextVar("llm_completion", default={})
+
+def completion_metadata():
+    return dict(_completion.get())
+
+def reset_metadata():
+    _completion.set({})
 
 
 def mode():
@@ -14,7 +22,7 @@ def mode():
 
 async def status():
     try:
-        async with channel(os.getenv("LLM_ADDR", "llm:50053")) as connection:
+        async with channel(os.getenv("LLM_ADDR", "llm:50053"), retries=False) as connection:
             reply = await rpc.LlmStub(connection).Status(pb.StatusRequest(), timeout=timeout(min(.3,timeout()*.25)), metadata=metadata())
         _mode.set(reply.provider if reply.ok else "none")
         return {"provider": mode(), "model": reply.model or None, "ok": reply.ok,
@@ -24,11 +32,15 @@ async def status():
         return {"provider": "none", "model": None, "ok": False, "latency_ms": None, "error": "LLM недоступен"}
 
 
-async def complete(messages, *, task="parse", json_schema="", max_tokens=2000):
+async def complete(messages, *, task="parse", json_schema="", max_tokens=2000, prompt_version="agent-v2", temperature=0.0):
+    reset_metadata()
     messages = [("human", messages)] if isinstance(messages, str) else messages
-    async with channel(os.getenv("LLM_ADDR", "llm:50053")) as connection:
+    async with channel(os.getenv("LLM_ADDR", "llm:50053"), retries=False) as connection:
         result = await rpc.LlmStub(connection).Complete(pb.CompleteRequest(task=task,
             messages=[pb.ChatMessage(role=role, content=content) for role, content in messages],
-            json_schema=json_schema, max_tokens=max_tokens, session_id=session_id.get(), user_id=user_id.get(),
+            json_schema=json.dumps(json_schema) if isinstance(json_schema, dict) else json_schema, max_tokens=max_tokens,
+            prompt_version=prompt_version, temperature=temperature, session_id=session_id.get(), user_id=user_id.get(),
             schema_version=SCHEMA_VERSION), timeout=timeout(min(8,timeout()*.6)), metadata=metadata())
+    _completion.set({"model": result.model or None, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out,
+                     "cached": result.cached, "attempts": result.attempts or 1})
     return result.text
