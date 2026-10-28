@@ -32,6 +32,10 @@ class Conflict(Exception):
     pass
 
 
+class LeaseLost(Exception):
+    pass
+
+
 class Store:
     def __init__(self,url=None):
         self.engine = engine(url or os.getenv('GATEWAY_DATABASE_URL') or os.environ['DATABASE_URL'])
@@ -53,8 +57,8 @@ class Store:
         sid = sid or 's_'+uuid.uuid4().hex
         state = empty_state()
         with self.transaction() as c:
-            created = c.execute(upsert(m.sessions).values(id=sid).on_conflict_do_nothing(index_elements=['id']))
-            if created.rowcount:
+            created = c.execute(upsert(m.sessions).values(id=sid).on_conflict_do_nothing(index_elements=['id']).returning(m.sessions.c.id)).scalar_one_or_none()
+            if created is not None:
                 c.execute(insert(m.trip_states).values(session_id=sid,version=0,state=state))
                 c.execute(insert(m.trip_state_history).values(session_id=sid,version=0,state=state,event={'kind':'created'}))
         return self.get_session(sid)
@@ -139,12 +143,18 @@ class Store:
                 return 'owned',None
             return 'pending',None
 
+    def replay(self,key,sid,digest):
+        with self.transaction() as c:
+            return c.execute(select(m.idempotency_keys.c.response).where(m.idempotency_keys.c.key==key,
+                m.idempotency_keys.c.session_id==sid,m.idempotency_keys.c.request_hash==digest)).scalar_one_or_none()
+
     def commit_turn(self,session,event,key,owner,response,messages,guards,*,change=True,order=None,preference=None):
         sid = session['id']
         with self.transaction() as c:
-            lease = c.execute(select(m.idempotency_keys.c.owner).where(m.idempotency_keys.c.key==key).with_for_update()).scalar_one()
+            c.execute(text('select pg_advisory_xact_lock(hashtext(:key))'),{'key':'stream:'+sid})
+            lease = c.execute(select(m.idempotency_keys.c.owner).where(m.idempotency_keys.c.key==key).with_for_update()).scalar_one_or_none()
             if lease!=owner:
-                raise Conflict()
+                raise LeaseLost()
             if change:
                 version = session['version']+1
                 state = {**session['state'],'version':version}

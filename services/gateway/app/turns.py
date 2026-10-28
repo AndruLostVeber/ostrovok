@@ -12,7 +12,7 @@ from common.grpc import call_context,timeout
 from common.schemas import validate_state,validate_patch
 from common.sanitize import clean_tree,REFUSAL
 from app import agent_client,mock_agent,neighbors
-from app.store import STORE,Conflict,now
+from app.store import STORE,Conflict,LeaseLost,now
 
 _session_locks = defaultdict(asyncio.Lock)
 AGENT_MODE = os.getenv('AGENT_MODE','live')
@@ -186,7 +186,7 @@ async def run_turn(sid,event,idempotency_key):
                         verdict = await neighbors.guard(sid,text=text)
                         guards.append(('in',verdict))
                         if verdict['verdict']=='block':
-                            return refusal(sid,event,idempotency_key,owner,guards)
+                            return refusal(sid,event,idempotency_key,owner,guards,digest=digest)
                         if text==input_text:
                             if 'text' in event:
                                 event['text'] = verdict['sanitized_text']
@@ -209,7 +209,7 @@ async def run_turn(sid,event,idempotency_key):
                         validate_state(s['state'])
                         output = await neighbors.guard(sid,messages=reply['messages'],facts=facts(s['state']))
                         if output['verdict']=='block':
-                            return refusal(sid,event,idempotency_key,owner,guards+[('out',output)],user_text=event.get('text'),
+                            return refusal(sid,event,idempotency_key,owner,guards+[('out',output)],digest=digest,user_text=event.get('text'),
                                 text='Не удалось безопасно подготовить ответ. Попробуйте уточнить поездку.')
                         trace = clean_tree(reply.get('trace',[]))
                         for direction,v in guards+[('out',output)]:
@@ -231,22 +231,39 @@ async def run_turn(sid,event,idempotency_key):
                             if attempt:
                                 raise conflict(session(sid))
                             # Старое ожидаемое v не мешает переиграть обычное сообщение на новом состоянии.
+            except LeaseLost:
+                return lease_response(sid,idempotency_key,digest)
             except HTTPException as exc:
-                return error(sid,event,idempotency_key,owner,guards,exc.status_code,exc.detail)
+                return error(sid,event,idempotency_key,owner,guards,exc.status_code,exc.detail,digest)
             except Exception:
-                return error(sid,event,idempotency_key,owner,guards,502,'Не удалось выполнить ход. Попробуйте ещё раз.')
+                return error(sid,event,idempotency_key,owner,guards,502,'Не удалось выполнить ход. Попробуйте ещё раз.',digest)
 
 
-def refusal(sid,event,key,owner,guards,user_text=None,text=REFUSAL):
+def refusal(sid,event,key,owner,guards,*,digest,user_text=None,text=REFUSAL):
     s = session(sid)
     messages = [STORE.message('user',user_text or '[запрос отклонён]'),STORE.message('agent',text,trace=[
         {'node':'guards','summary':'Запрос отклонён'+(' · guards=degraded' if any(v['degraded'] for _,v in guards) else ''),
          'status':'skipped','duration_ms':0}])]
     body = {'session_id':sid,'messages':messages,'state':s['state'],'version':s['version'],'trace':messages[-1]['trace'],'refused':True}
-    return STORE.commit_turn(s,{'kind':'refusal'},key,owner,{'status':200,'body':body},messages,guards,change=False)
+    try:
+        return STORE.commit_turn(s,{'kind':'refusal'},key,owner,{'status':200,'body':body},messages,guards,change=False)
+    except LeaseLost:
+        return lease_response(sid,key,digest)
 
 
-def error(sid,event,key,owner,guards,status,detail):
+def error(sid,event,key,owner,guards,status,detail,digest):
     s = session(sid)
     body = {'detail':clean_tree(detail),'session_id':sid,'messages':[],'state':s['state'],'version':s['version'],'trace':[]}
-    return STORE.commit_turn(s,{'kind':'error'},key,owner,{'status':status,'body':body},[],guards,change=False)
+    try:
+        return STORE.commit_turn(s,{'kind':'error'},key,owner,{'status':status,'body':body},[],guards,change=False)
+    except LeaseLost:
+        return lease_response(sid,key,digest)
+
+
+def lease_response(sid,key,digest):
+    saved = STORE.replay(key,sid,digest)
+    if saved is not None:
+        return saved
+    s = session(sid)
+    return {'status':409,'body':{'detail':'Запрос с этим ключом выполняется другим процессом.',
+        'session_id':sid,'messages':[],'state':s['state'],'version':s['version'],'trace':[]}}

@@ -134,6 +134,7 @@ export function useTrip() {
       if (result.version >= (tripRef.current?.version ?? 0)) {
         syncCart(sessionId, result.state).catch(() => undefined);
         if (result.state.order_id) api.getOrder(result.state.order_id).then(setOrder).catch(() => undefined);
+        else setOrder(undefined);
       }
     });
     return () => source.close();
@@ -191,7 +192,7 @@ export function useTrip() {
   };
 
   return {
-    sessionId, messages, trip, cart, order, meta, pending, error,
+    sessionId, messages, trip, cart, order: trip?.order_id === order?.order_id ? order : undefined, meta, pending, error,
     send, act, answerAll, updateBrief, pay, requestAfterPurchase, newTrip,
     dismissError: () => setError(undefined),
   };

@@ -148,3 +148,56 @@ def test_upgrade_masks_legacy_pg_payloads(isolated):
     restored = store.get_session('legacy')
     assert '999 123' not in json.dumps(restored,ensure_ascii=False)
     assert restored['version']==1 and '[телефон]' in restored['messages'][0]['text']
+
+
+def test_refusal_outbox_and_success_commit_in_one_session_order(isolated,monkeypatch):
+    store,_=isolated;sid=seed(store);s=store.get_session(sid)
+    for key in ['refusal','success']:store.reserve(key,sid,key,key,30)
+    waiting,resume=threading.Event(),threading.Event()
+    original=store.enqueue
+    def enqueue(c,topic,payload):
+        original(c,topic,payload)
+        if payload.get('text')=='A':
+            waiting.set();assert resume.wait(5)
+    monkeypatch.setattr(store,'enqueue',enqueue)
+    def commit(key,label,change):
+        msg=store.message('user',label)
+        return store.commit_turn(s,{'kind':key},key,key,{'status':200,'body':{'messages':[msg],
+            'state':s['state'],'version':s['version']}},[msg],[],change=change)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor() as pool:
+        first=pool.submit(commit,'refusal','A',False)
+        assert waiting.wait(5)
+        second=pool.submit(commit,'success','B',True)
+        try:
+            time.sleep(.05)
+            assert not second.done() and store.claim_outbox() is None
+        finally:
+            resume.set()
+        first.result(timeout=5);second.result(timeout=5)
+    one=store.claim_outbox();store.ack_outbox(one['id']);two=store.claim_outbox()
+    assert [one['payload']['text'],two['payload']['text']]==['A','B']
+    assert [msg['text'] for msg in store.get_session(sid)['messages']]==['A','B']
+    assert [event['payload']['messages'][0]['text'] for event in store.stream_since(sid,0)]==['A','B']
+
+
+def test_expired_lease_replays_winner_without_recomputing(isolated,monkeypatch):
+    store,_=isolated;sid=seed(store);calls=[]
+    event={'kind':'message','text':'В Сочи'}
+    digest=turns.request_hash(sid,event)
+    async def compute(s,event,on_step):
+        calls.append(1)
+        with store.transaction() as c:
+            c.execute(text("UPDATE gateway.idempotency_keys SET lease_until=now()-interval '1 second' WHERE key='lease'"))
+        assert store.reserve('lease',sid,digest,'winner',30)[0]=='owned'
+        msg=store.message('agent','Победивший ответ')
+        store.commit_turn(s,event,'lease','winner',{'status':200,'body':{'messages':[msg],
+            'state':s['state'],'version':s['version']}},[msg],[])
+        return {'state':s['state'],'messages':[{'text':'Устаревший ответ','blocks':[]}],'trace':[]}
+    monkeypatch.setattr(turns,'compute',compute)
+    monkeypatch.setenv('GUARDS_ADDR','127.0.0.1:1')
+    result=asyncio.run(turns.run_turn(sid,event,'lease'))
+    assert result['status']==200 and result['body']['version']==2
+    assert result['body']['messages'][0]['text']=='Победивший ответ'
+    assert calls==[1]
+    assert len(store.get_session(sid)['messages'])==1

@@ -235,3 +235,25 @@ def test_international_and_local_phone_formats(neighbors,phone):
     from common.sanitize import input_verdict
     verdict = input_verdict('Телефон '+phone+', хочу в Сочи')
     assert verdict['verdict']=='sanitize' and phone not in verdict['sanitized_text']
+
+
+def test_repeated_session_creation_returns_same_response(neighbors):
+    client = TestClient(main.app)
+    key = uuid.uuid4().hex
+    first = client.post('/api/sessions',headers={'Idempotency-Key':key})
+    again = client.post('/api/sessions',headers={'Idempotency-Key':key})
+    assert first.status_code==201==again.status_code
+    assert first.json()==again.json()
+    sid=first.json()['session_id']
+    assert STORE.get_session(sid)['version']==1
+    assert len(STORE.get_session(sid)['messages'])==1
+
+
+@pytest.mark.parametrize('passport',['Паспорт серия 4510 номер 123456','Паспорт: 4510 № 123456'])
+def test_passport_with_number_marker_is_masked(neighbors,passport):
+    agent,_ = neighbors;sid=start()
+    response=post(sid,passport+', хочу в Сочи')
+    assert response['status']==200
+    assert '4510' not in json.dumps(STORE.get_session(sid),ensure_ascii=False)
+    assert '123456' not in json.dumps(response,ensure_ascii=False)
+    assert '[паспорт]' in json.loads(agent.requests[-1][1].event_json)['text']
