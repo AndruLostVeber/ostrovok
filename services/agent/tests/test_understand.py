@@ -19,7 +19,7 @@ def fake_llm(monkeypatch):
     def install(*replies):
         queue = list(replies)
 
-        async def complete(messages):
+        async def complete(messages, **kwargs):
             calls.append(messages)
             reply = queue.pop(0)
             if isinstance(reply, Exception):
@@ -36,7 +36,7 @@ def fake_llm(monkeypatch):
 def test_llm_json_becomes_patch(fake_llm):
     fake_llm('{"trip_type": "beach", "month": 11, "children_ages": [5], "origin_city": "mow"}')
     res = run("к морю в ноябре с ребёнком 5 лет из Москвы")
-    assert res.patch == {"trip_type": "beach", "month": 11, "children_ages": [5], "origin_city": "MOW"}
+    assert res.patch == {"trip_type": "beach", "month": 11, "children_ages": [5], "kids_unknown": 0, "origin_city": "MOW"}
     assert res.trace["tool"] == "llm"
 
 
@@ -65,16 +65,16 @@ def test_month_safety_net(fake_llm):
     assert res.patch["month"] == 11 and res.patch["nights"] == 2, "месяц добавлен, остальное — как сказала модель"
 
 
-def test_reask_once_after_garbage(fake_llm):
+def test_no_agent_retry_after_garbage(fake_llm):
     calls = fake_llm("не понимаю", '{"month": 5}')
     assert run("в мае").patch == {"month": 5}
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
-def test_schema_instead_of_values_is_rejected(fake_llm):
+def test_schema_instead_of_values_falls_back_to_rules(fake_llm):
     calls = fake_llm('{"type": "object", "properties": {"month": {}}}', '{"month": 7}')
     assert run("в июле").patch == {"month": 7}
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
 def test_falls_back_to_rules_when_llm_fails(fake_llm):
@@ -87,12 +87,12 @@ def test_falls_back_to_rules_when_llm_fails(fake_llm):
 def test_invalid_values_are_dropped_or_rejected(fake_llm):
     fake_llm('{"month": 13}', '{"month": 12, "children_ages": [5, 40], "origin_city": "XXX"}')
     res = run("в декабре")
-    assert res.patch == {"month": 12, "children_ages": [5]}
+    assert res.patch == {"month": 12}
 
 
 def test_budget_in_words_is_an_assumption(fake_llm):
     fake_llm('{"budget_level": "low", "children_ages": [5]}')
-    res = run("недорого, с ребёнком")
+    res = run("недорого, с ребёнком 5 лет")
     assert "budget_rub" not in res.patch
     assert res.assumed["budget_rub"] == 170000  # (65 000 × 2 + 35 000) за неделю, округлено до 10 тыс.
 
@@ -126,9 +126,10 @@ def test_rules_shift_dates_without_llm(monkeypatch):
 
 def test_prompt_has_context(fake_llm):
     calls = fake_llm("{}")
-    run("на два дня позже", dict(EMPTY, date_from="2026-11-14"), [{"role": "user", "text": "к морю"}])
-    system = calls[0][0][1]
-    assert "2026-11-14" in system and "к морю" in system
+    run("на два дня позже", dict(EMPTY, date_from="2040-11-19"), [{"role": "user", "text": "путешествие-история"}])
+    system, data = calls[0][0][1], calls[0][1][1]
+    assert "2040-11-19" not in system and "путешествие-история" not in system
+    assert "2040-11-19" in data and "путешествие-история" in data
 
 
 def test_cheaper_is_not_a_booking(fake_llm):
@@ -163,7 +164,7 @@ def test_train_is_not_hotel_only(fake_llm):
     fake_llm('{"month": 8, "transport": "none", "trip_type": "beach"}')
     assert "transport" not in run("на море в августе без самолёта, на поезде из Москвы").patch
     fake_llm('{"month": 8, "transport": "train"}')
-    assert run("на поезде в августе").patch == {"month": 8}
+    assert run("на поезде в августе").patch == {"month": 8, "transport_mode": "train"}
 
 
 def test_month_after_luchshe_is_not_a_place():
