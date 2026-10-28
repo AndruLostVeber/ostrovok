@@ -1,0 +1,114 @@
+"""Поставщики перелётов. Агенту всё равно, откуда рейс: формат один (docs/MCP_TOOLS.md, search_transport).
+
+- AviasalesProvider — настоящие цены из кэша Travelpayouts, сложенные в БД (flight_store.py,
+  наполняет data/build_flights.py). Сеть во время работы не нужна.
+- синтетика — генератор в catalog.py, он же запасной путь для маршрутов и дат без данных.
+
+Выбор — переменная FLIGHTS_SOURCE:
+  auto (по умолчанию) — реальные там, где собраны, иначе генератор;
+  synthetic           — всегда генератор (воспроизводимое демо, тесты);
+  aviasales           — только реальные: нет данных на маршрут — рейсов не будет.
+
+Цена Travelpayouts — за одного пассажира в одну сторону, поэтому умножается на pax,
+как и в генераторе. Поле source в сегменте говорит интерфейсу, что помечать демо, а что нет.
+"""
+
+import logging
+import os
+import sqlite3
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from travel_mcp import flight_store
+
+log = logging.getLogger("travel_mcp.flights")
+_conn: sqlite3.Connection | None = None
+_ready = False
+
+
+def source() -> str:
+    return os.getenv("FLIGHTS_SOURCE", "auto").lower()
+
+
+def _store(data_dir: Path) -> sqlite3.Connection | None:
+    """Одно подключение на процесс. Пустую БД наполняем из коммитнутых JSON."""
+    global _conn, _ready
+    if _ready:
+        return _conn
+    _ready = True
+    try:
+        conn = flight_store.connect(data_dir)
+        if not flight_store.covered_routes(conn):
+            loaded = flight_store.load_json(conn, data_dir)
+            if loaded:
+                log.info("рейсы: загружено %s строк из data/%s", loaded, flight_store.JSON_DIR)
+        _conn = conn
+    except sqlite3.Error as e:  # БД недоступна — работаем на генераторе, а не падаем
+        log.warning("рейсы: БД недоступна (%s), работаем на синтетике", e)
+        _conn = None
+    return _conn
+
+
+def reset_cache() -> None:
+    """Для тестов: забыть подключение, чтобы следующий вызов открыл БД заново."""
+    global _conn, _ready
+    if _conn is not None:
+        _conn.close()
+    _conn, _ready = None, False
+
+
+def available(data_dir: Path) -> bool:
+    conn = _store(data_dir)
+    return bool(conn and flight_store.covered_routes(conn))
+
+
+def _duration(row: dict, fallback_min: int) -> int:
+    """В кэше Travelpayouts длительность бывает пустой — тогда берём расчётную по расстоянию."""
+    return int(row["duration_min"]) if row.get("duration_min") else fallback_min
+
+
+def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
+             fallback_min: int, limit: int = 3) -> list[dict]:
+    """Реальные рейсы маршрута на дату в формате каталога. Пусто — зовущий берёт генератор."""
+    if source() == "synthetic":
+        return []
+    conn = _store(data_dir)
+    if conn is None:
+        return []
+    try:
+        rows = flight_store.segments(conn, src["id"], dst["id"], day, limit=limit)
+    except sqlite3.Error as e:
+        log.warning("рейсы: ошибка чтения БД (%s)", e)
+        return []
+
+    out = []
+    for row in rows:
+        try:
+            depart = datetime.fromisoformat(row["departure_at"])
+        except (TypeError, ValueError):
+            continue
+        if depart.tzinfo is None:
+            depart = depart.replace(tzinfo=ZoneInfo(src["tz"]))
+        minutes = _duration(row, fallback_min)
+        arrive = (depart + timedelta(minutes=minutes)).astimezone(ZoneInfo(dst["tz"]))
+        transfers = int(row.get("transfers") or 0)
+        seg_id = f"av_{src['id']}_{dst['id']}_{day:%Y%m%d}_{row.get('airline') or 'XX'}{row.get('flight_number') or ''}"
+        out.append({
+            "id": seg_id,
+            "kind": "flight",
+            "carrier": row.get("airline") or "—",
+            "depart_at": depart.isoformat(),
+            "arrive_at": arrive.isoformat(),
+            "duration_min": minutes,
+            "stops": transfers,
+            "price_rub": int(round(row["price_rub"] * pax)),
+            # в кэше Travelpayouts нет признака багажа; не выдумываем, считаем, что его нет
+            "baggage": False,
+            "via": None,
+            "layover_min": 0,
+            "source": "aviasales",
+            "demo_fields": ["baggage"],
+            "found_at": row.get("found_at"),
+        })
+    return out

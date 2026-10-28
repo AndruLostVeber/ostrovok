@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import providers
+from travel_mcp import flights, providers
 
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parents[2] / "data"))
 BEACH_DEFAULTS = {"min_sea_c": 24.0, "min_air_c": 25.0}
@@ -169,6 +169,14 @@ def _one_way(origin: dict, dest: dict, day: date, pax: float, forward: bool) -> 
     src, dst = (origin, dest) if forward else (dest, origin)
     hours, stops = _flight_hours(origin, dest)
     base = _ticket_rub(origin, dest)
+
+    # настоящие рейсы, если они собраны на этот маршрут и дату (data/build_flights.py)
+    real = flights.segments(DATA_DIR, src, dst, day, pax, fallback_min=int(hours * 60))
+    if real:
+        return real + _trains(origin, dest, src, dst, day, pax)
+    if flights.source() == "aviasales":
+        return []  # режим «только реальные»: не подменяем их генератором молча
+
     rng = _rng("fl", src["id"], dst["id"], day.isoformat())
     out = []
     for i, (dep_hour, price_k, baggage, layover) in enumerate(FLIGHT_SLOTS):
@@ -179,13 +187,21 @@ def _one_way(origin: dict, dest: dict, day: date, pax: float, forward: bool) -> 
         seg_id = f"fl_{src['id']}_{dst['id']}_{day:%Y%m%d}_{i}"
         out.append(_segment("flight", seg_id, "Синтетик Эйр", depart, minutes, dst["tz"], stops, price, baggage,
                             via="IST" if stops else None, layover_min=layover_min))
-    train_hours = dest["train_hours"].get(origin["id"])
-    if train_hours:
-        depart = datetime.combine(day, time(rng.choice([8, 16, 22]), 10), ZoneInfo(src["tz"]))
-        price = int((3500 + train_hours * 250) * pax)
-        seg_id = f"tr_{src['id']}_{dst['id']}_{day:%Y%m%d}"
-        out.append(_segment("train", seg_id, "РЖД (синтетика)", depart, int(train_hours * 60), dst["tz"], 0, price, True))
+    out += _trains(origin, dest, src, dst, day, pax, rng)
     return out
+
+
+def _trains(origin: dict, dest: dict, src: dict, dst: dict, day: date, pax: float,
+            rng: random.Random | None = None) -> list[dict]:
+    """Поезда — синтетика и там, где рейсы настоящие: открытого API с ценами РЖД у нас нет."""
+    train_hours = dest["train_hours"].get(origin["id"])
+    if not train_hours:
+        return []
+    rng = rng or _rng("tr", src["id"], dst["id"], day.isoformat())
+    depart = datetime.combine(day, time(rng.choice([8, 16, 22]), 10), ZoneInfo(src["tz"]))
+    price = int((3500 + train_hours * 250) * pax)
+    seg_id = f"tr_{src['id']}_{dst['id']}_{day:%Y%m%d}"
+    return [_segment("train", seg_id, "РЖД (синтетика)", depart, int(train_hours * 60), dst["tz"], 0, price, True)]
 
 
 def search_transport(origin_id: str, destination_id: str, date_out: str, nights: int,
