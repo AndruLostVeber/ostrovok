@@ -23,6 +23,8 @@ const post = <T>(path: string, body?: unknown) =>
 export const api = {
   meta: () => call<Meta>("/api/meta"),
   createSession: () => post<TurnResponse>("/api/sessions"),
+  share: (trip: string, bundle: string) => post<TurnResponse>("/api/sessions/share", { trip, bundle }),
+  forget: () => call<{ forgotten: boolean }>("/api/me", { method: "DELETE" }),
   getSession: (id: string) => call<SessionView>(`/api/sessions/${id}`),
   // имя из профиля агент видит в системном промпте; пустое не отправляем
   sendMessage: (id: string, text: string, userName?: string) =>

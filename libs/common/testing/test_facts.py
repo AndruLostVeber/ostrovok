@@ -25,3 +25,30 @@ def test_grounding_preserves_verified_sentences_and_exact_offer_link():
 
 def test_money_ignores_non_finite_and_boolean_data():
     assert money_values({'budget_rub': True, 'price_rub': 'NaN', 'other': 12_500}) == set()
+
+
+def test_full_money_token_keeps_sign_and_grouped_thousands():
+    facts={'bundles':[{'total_rub':12500}]}
+    assert Decimal(0) not in money_values(facts)
+    for value in ('999,000','999.000','999 000','-12 500','−12 500','- 12 500','999_000','1e6','12.5000'):
+        assert unsupported_money('Цена '+value+' ₽.',facts),value
+        assert grounded_text('Цена '+value+' ₽. Прямой рейс.',facts)=='Прямой рейс.'
+    for value in ('12,500','12.500','12,500.50','12.500,50','12 500,50','+12 500'):
+        assert unsupported_money('Цена '+value+' ₽.',facts)==[],value
+
+
+def test_currency_prefix_and_short_money_units_are_grounded():
+    facts={'bundles':[{'total_rub':12500}]}
+    for value in ('₽999000','RUB 999,000','999 тыс. ₽','1 млн руб.','RUB 1e6','-₽12 500','− RUB 12500'):
+        assert unsupported_money('Цена '+value+'.',facts),value
+    for value in ('₽12 500','RUB 12,500','12,5 тыс. ₽','12.5k RUB'):
+        assert unsupported_money('Цена '+value+'.',facts)==[],value
+
+
+def test_money_grounding_survives_abbreviations_and_line_wraps():
+    facts={'bundles':[{'total_rub':12500}]}
+    for value in ('999 тыс. ₽','999 млн. руб.','999\n000 ₽','RUB 999 тыс.','RUB 12. 1'):
+        assert grounded_text('Цена '+value+'. Прямой рейс.',facts)=='Прямой рейс.',value
+    for value in ('12,5 тыс. ₽','12\n500 ₽'):
+        text='Цена '+value+'. Прямой рейс.'
+        assert grounded_text(text,facts)==text

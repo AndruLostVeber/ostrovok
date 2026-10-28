@@ -18,4 +18,5 @@ def bind_host():
 
 if __name__ == '__main__':
     migrate(Path(__file__).resolve().parents[1], 'gateway')
-    uvicorn.run('app.main:app', host=bind_host(), port=8000, timeout_graceful_shutdown=5)
+    uvicorn.run('app.main:app', host=bind_host(), port=8000, timeout_graceful_shutdown=5,
+        forwarded_allow_ips=os.getenv("GATEWAY_TRUSTED_PROXIES","127.0.0.1"))

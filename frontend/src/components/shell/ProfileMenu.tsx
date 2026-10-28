@@ -1,13 +1,13 @@
-import { LogOut, X } from "lucide-react";
+import { LogOut, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Prefs, UpdatePrefs } from "../../hooks/usePrefs";
 
 export const initial = (name: string) => (name.trim()[0] ?? "П").toUpperCase();
 
-type Props = { prefs: Prefs; setPrefs: UpdatePrefs; onClose: () => void };
+type Props = { prefs: Prefs; setPrefs: UpdatePrefs; busy: boolean; onForget: () => void; onClose: () => void };
 
-/** Профиль пока заглушка: имя (его видит агент) и «Выйти», который заработает вместе с учётными записями. */
-export function ProfileMenu({ prefs, setPrefs, onClose }: Props) {
+/** Профиль: имя (его видит агент), «Забыть меня» и «Выйти», который заработает вместе с учётными записями. */
+export function ProfileMenu({ prefs, setPrefs, busy, onForget, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [exitNote, setExitNote] = useState(false);
 
@@ -36,6 +36,13 @@ export function ProfileMenu({ prefs, setPrefs, onClose }: Props) {
         </label>
 
         <section className="menu-group">
+          <button type="button" className="menu-item menu-item--danger" disabled={busy} onClick={() => {
+            if (!window.confirm("Удалить все ваши поездки, заказы и предпочтения?")) return;
+            onForget();
+            onClose();
+          }}>
+            <Trash2 size={16} /> Забыть меня
+          </button>
           <button type="button" className="menu-item" onClick={() => setExitNote(true)}>
             <LogOut size={16} /> Выйти
           </button>

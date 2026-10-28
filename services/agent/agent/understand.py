@@ -7,6 +7,7 @@
 import json
 import logging
 import math
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -14,19 +15,17 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from agent import hints, llm, rules
+from agent import hints, llm, rules, prompts
 
 log = logging.getLogger("agent.understand")
 BRIEF_KEYS = ["origin_city", "month", "date_from", "nights", "adults", "children_ages", "pets", "budget_rub",
-              "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "interests", "transport"]
+              "trip_type", "min_sea_c", "min_air_c", "max_travel_hours", "visa_free_only", "interests", "transport", "transport_mode", "visas", "kids_unknown"]
 # бюджет «словами» на неделю: взрослый / ребёнок
 BUDGET_PER_WEEK = {"low": (65000, 35000), "mid": (120000, 60000)}
 
 PROMPT = """Ты — модуль разбора запросов ассистента по путешествиям. Из сообщения путешественника извлеки параметры поездки и верни ТОЛЬКО JSON-объект, без пояснений и без markdown.
 
-Сегодня {today}. Уже известные условия поездки: {brief}.
-Последние реплики диалога:
-{history}
+Сегодня {today}. Известные условия и история находятся в отдельном блоке данных.
 
 Правила:
 - Включай только поля, которые это сообщение задаёт или меняет. Остальное не пиши. Если ничего нет — верни {{}}.
@@ -36,7 +35,10 @@ PROMPT = """Ты — модуль разбора запросов ассисте
 - Диапазон дат «с 10 по 17 августа» или «10–17 августа» — date_from первой датой и nights разницей дат (здесь 7). Даты только будущие.
 - nights — число ночей: «неделя» = 7, «выходные» = 2, «10 дней» = 9.
 - transport — "none", если нужна только гостиница, без дороги («только отель», «доберёмся сами», «билеты уже есть», «на машине»).
-- adults — взрослых. children_ages — возрасты детей списком; возраст не назван — 7.
+- adults — взрослых. children_ages — возрасты детей списком; возраст не назван — children_ages: [] и kids_unknown числом детей без возраста. Никогда не угадывай возраст.
+- inferred — список полей, выведенных по смыслу, а не названных явно (медовый месяц: adults 2, inferred ["adults"]).
+- transport_mode — any, train (поездом, не люблю летать), flight (только самолёт).
+- visas — имеющиеся визы: schengen, us, uk.
 - pets — едет питомец (true).
 - budget_rub — бюджет на всю поездку на всех, если назван числом: «150 тысяч» = 150000. «Бюджет меньше» — текущий минус 20%.
 - budget_level — если бюджет сказан словами: low («недорого», «эконом»), mid, high («не экономим», «без ограничений»).
@@ -65,7 +67,7 @@ PROMPT = """Ты — модуль разбора запросов ассисте
 
 
 class Understood(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
     origin_city: str | None = None
     origin_other: str | None = None
     month: int | None = Field(None, ge=1, le=12)
@@ -89,6 +91,10 @@ class Understood(BaseModel):
     transport: Literal["included", "none"] | None = None
     pick: Literal["cheapest", "balanced", "comfort"] | None = None
     question: bool | None = None
+    transport_mode: Literal["any", "flight", "train"] | None = None
+    visas: list[Literal["schengen", "us", "uk"]] | None = None
+    kids_unknown: int | None = Field(None, ge=0, le=10)
+    inferred: list[str] = []
 
     @field_validator("transport", mode="before")
     @classmethod
@@ -142,21 +148,17 @@ class Result:
     question: bool = False                            # вопрос о вариантах, а не новые условия
     cheaper: bool = False                             # «а можно подешевле?» — сдвинуть цену вниз
     trace: dict = field(default_factory=dict)
+    inferred: list[str] = field(default_factory=list)
 
 
 async def _ask_llm(text: str, brief: dict, history: list[dict]) -> Understood:
     known = {k: brief.get(k) for k in BRIEF_KEYS if brief.get(k) not in (None, [], False, "included")}
-    lines = "\n".join(f"{'Пользователь' if h['role'] == 'user' else 'Агент'}: {h['text'][:200]}" for h in history[-4:])
-    system = PROMPT.format(today=date.today().isoformat(), brief=json.dumps(known, ensure_ascii=False),
-                           history=lines or "—")
-    messages = [("system", system), ("human", f"Сообщение: «{text}»\nОтвет:")]
-    raw = await llm.complete(messages)
-    try:
-        return Understood.model_validate(llm.extract_json(raw))
-    except (ValueError, ValidationError) as exc:
-        log.info("переспрашиваю LLM после %s", type(exc).__name__)
-        messages += [("ai", raw), ("human", f"Ответ не подошёл: {str(exc)[:200]}. Верни только JSON-объект по правилам.")]
-        return Understood.model_validate(llm.extract_json(await llm.complete(messages)))
+    messages = [("system", prompts.system(PROMPT.format(today=date.today().isoformat()))),
+                ("human", prompts.data_block("Известные условия", known) + "\n" + prompts.memory_block() + "\n" +
+                 prompts.data_block("Последние реплики", history[-4:]) + "\n" + prompts.data_block("Сообщение", text))]
+    raw = await llm.complete(messages, task="parse", json_schema=Understood.model_json_schema(),
+                             prompt_version="agent-parse-v2", temperature=0.0)
+    return Understood.model_validate(llm.extract_json(raw))
 
 
 def _from_rules(text: str, brief: dict) -> Understood:
@@ -189,6 +191,7 @@ def _budget_for(level: str, brief: dict, u: Understood) -> int | None:
 
 async def understand(text: str, brief: dict, history: list[dict]) -> Result:
     started = time.perf_counter()
+    llm.reset_metadata()
     source, error = "rules", None
     if llm.mode() != "none":
         try:
@@ -215,13 +218,31 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
             if u.pick == "cheapest" and u.budget_rub is None:
                 u.budget_level = None  # «бронируй самое дешёвое» — не «недорого»
         except Exception as exc:  # сеть, лимит, мусор в ответе — не роняем ход
-            error = f"{type(exc).__name__}: {exc}"[:200]
+            error = type(exc).__name__
             log.warning("LLM-разбор не удался, беру правила: %s", error)
             u = _from_rules(text, brief)
     else:
         u = _from_rules(text, brief)
 
+    # Возраст 7 не может появиться из модели по умолчанию. Для остальных возрастов
+    # также требуется явное число в сообщении; число детей не является их возрастом.
+    by_rules = rules.parse_text(text)
+    explicit_numbers = {int(v) for v in re.findall(r"\b\d{1,2}\b", text)}
+    explicit_numbers |= {number for word, number in rules.WORD_NUM.items() if re.search(rf"\b{word}\b", text.lower())}
+    if u.children_ages and (any(age not in explicit_numbers for age in u.children_ages) or by_rules.get("kids_unknown", 0) > 0):
+        if "children_ages" in by_rules or brief.get("kids_unknown", 0):
+            u.children_ages = by_rules.get("children_ages", [])
+            u.kids_unknown = by_rules.get("kids_unknown", brief.get("kids_unknown", 0))
+        else:
+            u.children_ages = u.kids_unknown = None
+    for key in ("kids_unknown", "transport_mode", "visas"):
+        if key in by_rules:
+            setattr(u, key, by_rules[key])
+    if by_rules.get("inferred"):
+        u.adults = u.adults or by_rules["adults"]
+        u.inferred = list(set(u.inferred) | set(by_rules["inferred"]))
     data = u.model_dump(exclude_none=True)
+    inferred = data.pop("inferred", [])
     res = Result(destination=data.pop("destination", None), place_guess=data.pop("place_guess", None),
                  change_destination=data.pop("change_destination", None),
                  exclude=data.pop("exclude", []), pick=data.pop("pick", None), question=bool(data.pop("question", False)),
@@ -245,6 +266,7 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
     if isinstance(data.get("date_from"), date):
         data["date_from"] = data["date_from"].isoformat()
     res.patch = data
+    res.inferred = [k for k in inferred if k in data]
 
     extra = ([f"другое направление ({res.change_destination})"] if res.change_destination else []) + \
         ([f"исключить {', '.join(res.exclude)}"] if res.exclude else []) + \
@@ -254,5 +276,5 @@ async def understand(text: str, brief: dict, history: list[dict]) -> Result:
     found = ", ".join([*data, *res.assumed, *extra]) or "ничего нового"
     summary = f"{'LLM' if source == 'llm' else 'правила'}: {found}" + (f" (LLM недоступен: {error})" if error else "")
     res.trace = {"node": "parse", "tool": "llm" if source == "llm" else None, "summary": summary,
-                 "status": "ok", "duration_ms": int((time.perf_counter() - started) * 1000)}
+                 "status": "ok", "duration_ms": int((time.perf_counter() - started) * 1000), **llm.completion_metadata()}
     return res

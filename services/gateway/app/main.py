@@ -11,10 +11,12 @@ from common.logging import configure
 from common.sanitize import clean_tree
 from app.store import STORE
 from app.turns import run_turn,session as _session,last_llm_mode
-from app import outbox
+from app import outbox,neighbors
+from app.identity import COOKIE,current_user,require_user
+from common.grpc import call_context
 from app.mcp_server import mcp
 configure()
-mcp_app = mcp.http_app(path='/mcp')
+mcp_app = mcp.http_app(path='/mcp',stateless_http=True)
 
 
 @asynccontextmanager
@@ -29,6 +31,63 @@ async def lifespan(app):
 
 
 app = FastAPI(title='gateway',version='0.3.0',lifespan=lifespan)
+
+
+@app.middleware('http')
+async def anonymous_identity(request,call_next):
+    if not (request.url.path.startswith('/api/') or request.url.path.startswith('/mcp')):
+        return await call_next(request)
+    uid = request.cookies.get(COOKIE)
+    fresh = not uid or len(uid)>100 or not STORE.user_exists(uid)
+    if fresh:
+        uid = STORE.new_user()
+    request.state.user_id = uid
+    token = current_user.set(uid)
+    try:
+        response = await call_next(request)
+    finally:
+        current_user.reset(token)
+    if fresh or request.state.user_id!=uid:
+        response.set_cookie(COOKIE,request.state.user_id,httponly=True,samesite='lax',
+            secure=request.url.scheme=='https',max_age=31536000,path='/')
+    return response
+
+
+class ShareRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    trip: str = Field(min_length=1,max_length=100)
+    bundle: str = Field(min_length=1,max_length=200)
+
+
+@app.post('/api/sessions/share')
+async def share_basket(body:ShareRequest,idempotency_key:str | None=Header(None)):
+    uid = require_user()
+    if not idempotency_key or len(idempotency_key)>200:
+        raise HTTPException(422,'нужен Idempotency-Key длиной до 200 символов')
+    async with STORE.user_lock(uid):
+        if not STORE.user_exists(uid):
+            raise HTTPException(404,'пользователь не найден')
+        sid = 's_'+uuid.uuid5(uuid.NAMESPACE_URL,'odin-share:'+uid+':'+idempotency_key).hex
+        s = STORE.copy_basket(body.trip,body.bundle,uid,sid=sid)
+        if s is None:
+            raise HTTPException(404,'готовая корзина не найдена')
+        return clean_tree({'session_id':s['id'],'state':s['state'],'version':s['version'],'messages':[],'trace':[]})
+
+
+@app.delete('/api/me')
+async def forget_me(request:Request):
+    uid = require_user()
+    async with STORE.user_lock(uid,exclusive=True):
+        if STORE.user_exists(uid):
+            try:
+                with call_context('',uuid.uuid4().hex,uid,remaining=3):
+                    await neighbors.forget(uid)
+            except Exception:
+                raise HTTPException(503,'Память временно недоступна. Повторите удаление.')
+            STORE.forget_user(uid)
+        request.state.user_id = STORE.new_user()
+    return {'forgotten':True}
+
 
 
 class UserMessageRequest(BaseModel):
@@ -91,8 +150,12 @@ async def create_session(idempotency_key: str | None = Header(None)):
     key = idempotency_key or str(uuid.uuid4())
     if not key or len(key)>200:
         raise HTTPException(422,'неверный Idempotency-Key')
-    sid = 's_'+uuid.uuid5(uuid.NAMESPACE_URL,'odin-session:'+key).hex
-    STORE.new_session(sid)
+    uid = require_user()
+    sid = 's_'+uuid.uuid5(uuid.NAMESPACE_URL,'odin-session:'+uid+':'+key).hex
+    async with STORE.user_lock(uid):
+        if not STORE.user_exists(uid):
+            raise HTTPException(404,'пользователь не найден')
+        STORE.new_session(sid,user_id=uid)
     return reply(await run_turn(sid,{'kind':'start'},key),created=True)
 
 
@@ -118,6 +181,8 @@ async def stream(session_id:str,request:Request,last_event_id:int=Header(0),afte
         cursor = max(last_event_id,after)
         ticks = 0
         while not await request.is_disconnected():
+            if STORE.get_session(session_id) is None:
+                return
             rows = STORE.stream_since(session_id,cursor)
             for row in rows:
                 cursor = row['id']
@@ -169,6 +234,7 @@ def get_order(order_id:str):
     order = STORE.get_order(order_id)
     if order is None:
         raise HTTPException(404,'заказ не найден')
+    _session(order['session_id'])
     return clean_tree(order)
 
 

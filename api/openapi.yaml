@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: О!дин запрос — API планировщика поездок
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Публичный API бэкенда, которым пользуется интерфейс. Единственный источник правды для фронта и бэка.
     Схемы из `components` переиспользует контракт агента (`agent.yaml`).
@@ -11,6 +11,12 @@ info:
 
     Ход диалога: интерфейс шлёт сообщение (`/messages`) или действие (`/actions`), бэкенд отдаёт
     `TurnResponse` — новые сообщения агента с блоками, новое состояние поездки и трассу шагов.
+
+    Cookie odin_user содержит непрозрачный u_<uuid>, HttpOnly, SameSite=Lax, Path=/,
+    Max-Age=31536000 и Secure при HTTPS. Создаётся автоматически без регистрации.
+    Сессии, история, SSE, корзины и заказы доступны только владельцу; чужие ID дают 404.
+    Все тексты REST и MCP проходят одинаковый входной контур. Не больше 30 ходов
+    на пользователя в минуту и одного активного хода на сессию; превышение даёт 429.
 servers:
   - url: http://localhost:8080
     description: через nginx (web)
@@ -47,6 +53,50 @@ paths:
                 agent_mode: live
                 llm_mode: gigachat
                 data_notice: "Отели настоящие (OpenStreetMap), их цены и наличие — демо. Перелёты и трансферы синтетические."
+
+  /api/me:
+    delete:
+      tags: [chat]
+      summary: Забыть мои поездки и предпочтения
+      description: Удаляет данные Gateway и Memory, включая отложенный outbox и STM; выдаёт новый odin_user. При недоступной Memory возвращает 503, чтобы удаление можно было повторить.
+      responses:
+        "200":
+          description: Данные удалены, cookie пользователя заменён
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [forgotten]
+                properties:
+                  forgotten: { type: boolean, const: true }
+        "503": { description: Memory недоступна, повторите удаление }
+
+  /api/sessions/share:
+    post:
+      tags: [cart]
+      summary: Скопировать готовую корзину в свою новую поездку
+      description: Публичная ссылка содержит trip и bundle; разговор и профиль владельца не копируются. Возвращает стабильный снимок version=0 при повторе ключа. Копируется только готовая корзина с тем же bundle.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [trip, bundle]
+              properties:
+                trip: { type: string, minLength: 1, maxLength: 100 }
+                bundle: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: Новая корзина в собственной сессии, version=0, messages и trace пусты
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TurnResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
 
   /api/sessions:
     post:

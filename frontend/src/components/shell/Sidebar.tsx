@@ -56,7 +56,8 @@ export function Sidebar({ t, prefs, setPrefs, onClose, onPicked }: Props) {
           </span>
         </button>
       </nav>
-      {profileOpen && <ProfileMenu prefs={prefs} setPrefs={setPrefs} onClose={() => setProfileOpen(false)} />}
+      {profileOpen && <ProfileMenu prefs={prefs} setPrefs={setPrefs} busy={busy} onForget={t.forget}
+        onClose={() => setProfileOpen(false)} />}
     </>
   );
 }

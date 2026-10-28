@@ -21,8 +21,8 @@ def neighbors(monkeypatch):
         yield agent,memory
 
 
-def start():
-    s = STORE.new_session()
+def start(user_id=None):
+    s = STORE.new_session(user_id=user_id)
     response = asyncio.run(turns.run_turn(s['id'],{'kind':'start'},uuid.uuid4().hex))
     assert response['status']==200
     return s['id']
@@ -43,7 +43,7 @@ def test_idempotent_replay_hash_and_session_boundary(neighbors):
     with pytest.raises(HTTPException) as error:
         post(sid,'В Москву',key)
     assert error.value.status_code==422
-    other = start()
+    other = start(user_id=STORE.get_session(sid)['user_id'])
     with pytest.raises(HTTPException) as error:
         post(other,key=key)
     assert error.value.status_code==422
@@ -124,7 +124,7 @@ def test_stale_card_and_unknown_patch_rejected(neighbors):
         response = asyncio.run(turns.run_turn(sid,{'kind':'action','action':action},uuid.uuid4().hex))
         assert response['status']==(409 if action['type']=='select_bundle' else 422)
     assert STORE.get_session(sid)['version']==1
-    assert TestClient(main.app).post(f'/api/sessions/{sid}/messages',json={'text':'В Сочи'}).status_code==422
+    assert TestClient(main.app).post(f'/api/sessions/{sid}/messages',json={'text':'В Сочи'}).status_code==404
 
 
 def test_guards_and_memory_down_fallback_or_closed(neighbors,monkeypatch):
@@ -182,7 +182,7 @@ def test_step_persisted_before_final_contains_only_static_label(neighbors):
         task = asyncio.create_task(turns.run_turn(sid,{'kind':'message','text':'В Сочи'},uuid.uuid4().hex))
         found = []
         for _ in range(50):
-            found = [r for r in STORE.stream_since(sid,0) if r['kind']=='step']
+            found = [r for r in STORE.stream_since(sid,0) if r['kind']=='step' and r['payload']['node']=='agent']
             if found:
                 break
             await asyncio.sleep(.01)

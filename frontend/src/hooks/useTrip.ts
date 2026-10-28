@@ -65,6 +65,9 @@ export function useTrip(userName = "") {
   const [order, setOrder] = useState<Order>();
   const [meta, setMeta] = useState<Meta>();
   const [pending, setPending] = useState<PendingKind | null>(null);
+  const [steps, setSteps] = useState<{ node: string; summary: string; turn_id?: string; version?: number }[]>([]);
+  const [streamAvailable, setStreamAvailable] = useState(false);
+  const pendingRef = useRef(false);
   const [error, setError] = useState<string>();
   const [entries, setEntries] = useState<TripEntry[]>(readTrips);
   const started = useRef(false);
@@ -100,6 +103,8 @@ export function useTrip(userName = "") {
 
   const run = useCallback(async (kind: PendingKind, fn: () => Promise<void>) => {
     setPending(kind);
+    pendingRef.current = true;
+    setSteps([]);
     setError(undefined);
     try {
       await fn();
@@ -107,6 +112,7 @@ export function useTrip(userName = "") {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setPending(null);
+      pendingRef.current = false;
       refreshMeta();
     }
   }, [refreshMeta]);
@@ -187,7 +193,15 @@ export function useTrip(userName = "") {
     if (started.current) return; // StrictMode в dev вызывает эффект дважды
     started.current = true;
     const link = readLink();
-    if (link.trip) save(link.trip);
+    if (link.trip && link.bundle) {
+      run("start", async () => {
+        const r = await api.share(link.trip!, link.bundle!);
+        show(r.session_id, r.messages, r.state);
+        patchEntry(r.session_id, { updated: Date.now() });
+        await syncCart(r.session_id, r.state);
+      });
+      return;
+    }
     const saved = readSaved();
     run("start", () => (saved ? load(saved) : create()));
   }, [create, load, run]);
@@ -201,6 +215,15 @@ export function useTrip(userName = "") {
   useEffect(() => {
     if (!sessionId) return;
     const source = new EventSource(`/api/sessions/${sessionId}/stream`);
+    source.onopen = () => setStreamAvailable(true);
+    source.onerror = () => setStreamAvailable(false);
+    source.addEventListener("step", (event) => {
+      if (!pendingRef.current) return;
+      try {
+        const step = JSON.parse((event as MessageEvent).data) as { node: string; summary: string; turn_id?: string; version?: number };
+        if (typeof step.summary === "string" && step.version === tripRef.current?.version) setSteps((previous) => [...previous.slice(-19), step]);
+      } catch { /* При переподключении используется Last-Event-ID; неверное событие пропускаем. */ }
+    });
     source.addEventListener("final", (event) => {
       const result = JSON.parse((event as MessageEvent).data) as TurnResponse;
       applyTurn(result);
@@ -210,10 +233,20 @@ export function useTrip(userName = "") {
         else setOrder(undefined);
       }
     });
-    return () => source.close();
+    return () => { source.close(); setStreamAvailable(false); };
   }, [sessionId]);
 
   const touch = () => sessionId && patchEntry(sessionId, { updated: Date.now() });
+
+  /** Сервер стирает все поездки пользователя — меню этого браузера очищаем вместе с ними. */
+  const forget = () => run("start", async () => {
+    await api.forget();
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* Приватный режим браузера. */ }
+    dropEntries(() => false);
+    setMessages([]); setTrip(undefined); tripRef.current = undefined;
+    setCart(undefined); setOrder(undefined); setSessionId(undefined);
+    await create();
+  });
 
   const send = (text: string) => {
     if (!sessionId) return;
@@ -281,6 +314,7 @@ export function useTrip(userName = "") {
   return {
     sessionId, messages, trip, cart, order: trip?.order_id === order?.order_id ? order : undefined, meta, pending, error,
     trips, send, act, answerAll, updateBrief, pay, requestAfterPurchase, newTrip, openTrip, removeTrip, renameTrip,
+    forget, steps, streamAvailable,
     dismissError: () => setError(undefined),
   };
 }

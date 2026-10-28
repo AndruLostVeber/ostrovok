@@ -47,7 +47,12 @@ def isolated(monkeypatch,request):
 def processes(url,sid,events,keys,agent,memory):
     code = '''import asyncio,json,sys
 from app.turns import run_turn
-response=asyncio.run(run_turn(sys.argv[1],json.loads(sys.argv[2]),sys.argv[3]))
+from fastapi import HTTPException
+try:
+    response=asyncio.run(run_turn(sys.argv[1],json.loads(sys.argv[2]),sys.argv[3]))
+except HTTPException as e:
+    if e.status_code!=429: raise
+    response={'status':429}
 print(json.dumps(response,ensure_ascii=False))
 '''
     env = {**os.environ,'GATEWAY_DATABASE_URL':url,'DATABASE_URL':url,'AGENT_MODE':'live',
@@ -74,9 +79,8 @@ def seed(store):
     return s['id']
 
 
-def test_two_processes_retry_cas_without_losing_changes(isolated):
+def test_two_processes_reject_overlap_then_retry_without_losing_changes(isolated):
     store,url = isolated; sid = seed(store)
-    barrier = threading.Barrier(2)
     count = 0
     lock = threading.Lock()
     def stream(req,ctx):
@@ -84,17 +88,20 @@ def test_two_processes_retry_cas_without_losing_changes(isolated):
         with lock:
             count+=1;current=count
         state = json.loads(req.state_json)
-        if current<=2:
-            barrier.wait(timeout=10)
+        time.sleep(.3)
         state['brief'].setdefault('interests',[]).append(json.loads(req.event_json)['text'])
         return iter([pb.TurnEvent(final=pb.Final(state_json=json.dumps(state),messages_json='[]',trace_json='[]'))])
     agent = AgentStub(TurnStream=stream)
     with running_stub(agent) as a,running_stub(MemoryStub()) as memory:
-        results = processes(url,sid,[{'kind':'message','text':'море'},{'kind':'message','text':'горы'}],
-            [uuid.uuid4().hex,uuid.uuid4().hex],a,memory)
-    assert sorted(r['body']['version'] for r in results)==[2,3]
+        events=[{'kind':'message','text':'море'},{'kind':'message','text':'горы'}]
+        keys=[uuid.uuid4().hex,uuid.uuid4().hex]
+        results=processes(url,sid,events,keys,a,memory)
+        assert sorted(r['status'] for r in results)==[200,429]
+        rejected=next(i for i,r in enumerate(results) if r['status']==429)
+        retried=processes(url,sid,[events[rejected]],[keys[rejected]],a,memory)[0]
+    assert sorted([next(r['body']['version'] for r in results if r['status']==200),retried['body']['version']])==[2,3]
     assert set(store.get_session(sid)['state']['brief']['interests'])=={'море','горы'}
-    assert agent.calls['TurnStream']==3
+    assert agent.calls['TurnStream']==2
     with store.transaction() as c:
         assert c.execute(select(func.count()).select_from(m.trip_state_history).where(m.trip_state_history.c.session_id==sid)).scalar_one()==4
 
@@ -107,8 +114,10 @@ def test_two_processes_same_key_call_agent_once_and_replay_after_new_process(iso
     agent = AgentStub(TurnStream=stream);event={'kind':'message','text':'В Сочи'};key=uuid.uuid4().hex
     with running_stub(agent) as a,running_stub(MemoryStub()) as memory:
         results = processes(url,sid,[event,event],[key,key],a,memory)
-        assert results[0]==results[1] and results[0]['body']['version']==2
-        assert processes(url,sid,[event],[key],a,memory)==[results[0]]
+        winner=next(r for r in results if r['status']==200)
+        assert all(r['status']==429 or r==winner for r in results)
+        assert winner['body']['version']==2
+        assert processes(url,sid,[event],[key],a,memory)==[winner]
     assert agent.calls['TurnStream']==1
     assert store.get_session(sid)['version']==2
 
@@ -185,13 +194,15 @@ def test_expired_lease_replays_winner_without_recomputing(isolated,monkeypatch):
     store,_=isolated;sid=seed(store);calls=[]
     event={'kind':'message','text':'В Сочи'}
     digest=turns.request_hash(sid,event)
+    import hashlib
+    scoped_key=hashlib.sha256((store.get_session(sid)['user_id']+':lease').encode()).hexdigest()
     async def compute(s,event,on_step,user_name=''):
         calls.append(1)
         with store.transaction() as c:
-            c.execute(text("UPDATE gateway.idempotency_keys SET lease_until=now()-interval '1 second' WHERE key='lease'"))
-        assert store.reserve('lease',sid,digest,'winner',30)[0]=='owned'
+            c.execute(text("UPDATE gateway.idempotency_keys SET lease_until=now()-interval '1 second' WHERE key=:key"),{'key':scoped_key})
+        assert store.reserve(scoped_key,sid,digest,'winner',30)[0]=='owned'
         msg=store.message('agent','Победивший ответ')
-        store.commit_turn(s,event,'lease','winner',{'status':200,'body':{'messages':[msg],
+        store.commit_turn(s,event,scoped_key,'winner',{'status':200,'body':{'messages':[msg],
             'state':s['state'],'version':s['version']}},[msg],[])
         return {'state':s['state'],'messages':[{'text':'Устаревший ответ','blocks':[]}],'trace':[]}
     monkeypatch.setattr(turns,'compute',compute)

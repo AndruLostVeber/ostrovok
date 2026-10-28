@@ -65,6 +65,19 @@ export function App() {
   const panelMax = () => Math.min(PANEL.max, innerWidth - CHAT_MIN - GUTTERS - (menuOpen ? widths.side + GUTTERS : 0));
   const style = { "--side-w": `${widths.side}px`, "--panel-w": `${widths.panel}px` } as CSSProperties;
 
+  // клик по закреплённому условию: открываем панель и «Изменить условия», фокус — на нужное поле
+  const openField = (field: string) => {
+    setPanelOpen(true);
+    window.setTimeout(() => {
+      const target = document.querySelector<HTMLElement>(`[data-plan-field="${field}"]`);
+      const details = target?.closest("details");
+      if (details) details.open = true;
+      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const control = target?.querySelector<HTMLElement>("input,select,button");
+      (control ?? target)?.focus({ preventScroll: true });
+    }, 280);
+  };
+
   return (
     <div className={`app${menuOpen ? " app--menu" : ""}${panelOpen ? " app--panel" : ""}`} style={style}>
       <Sidebar t={t} prefs={prefs} setPrefs={setPrefs}
@@ -73,7 +86,8 @@ export function App() {
         width={widths.side} min={SIDE.min} max={sideMax} fallback={SIDE.fallback}
         onWidth={(w) => setWidth("side", w)} onClose={() => setMenuOpen(false)} />
       <Chat t={t} menuOpen={menuOpen} panelOpen={panelOpen} badge={badge} dot={hasInfo && !panelOpen}
-        onOpenMenu={() => setMenuOpen(true)} onTogglePanel={() => setPanelOpen((v) => !v)} onOpenCart={() => setPanelOpen(true)} />
+        onOpenMenu={() => setMenuOpen(true)} onTogglePanel={() => setPanelOpen((v) => !v)} onOpenCart={() => setPanelOpen(true)}
+        onField={openField} />
       <Resizer edge="right" cssVar="--panel-w" closingClass="app--panel-closing" label="Ширина панели поездки"
         width={widths.panel} min={PANEL.min} max={panelMax} fallback={PANEL.fallback}
         onWidth={(w) => setWidth("panel", w)} onClose={() => setPanelOpen(false)} />

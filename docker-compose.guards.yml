@@ -1,0 +1,12 @@
+# Opt-in L2: модели подготовлены вне git и скопированы в отдельный том.
+services:
+  guards:
+    environment:
+      GUARDS_CLASSIFIER: onnx
+      GUARDS_LLM: "off"
+    volumes:
+      - guards-models:/models:ro
+volumes:
+  guards-models:
+    external: true
+    name: ${GUARDS_MODELS_VOLUME:-odin-guards-models}

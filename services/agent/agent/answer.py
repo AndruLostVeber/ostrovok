@@ -10,7 +10,7 @@ import logging
 import re
 import time
 
-from agent import llm
+from agent import llm, prompts
 from common.facts import _allowed, invented_numbers
 
 log = logging.getLogger("agent.answer")
@@ -166,14 +166,17 @@ def _rule_answer(question: str, facts: dict) -> str:
             "напишите, что важно.")
 
 
-async def answer(question: str, state: dict) -> tuple[str, dict]:
+async def answer(question: str, state: dict) -> tuple[str, dict, str]:
     started = time.perf_counter()
+    llm.reset_metadata()
     facts = context(state)
+    fallback = _rule_answer(question, facts)
     text, source, note = None, None, ""
     if llm.mode() != "none":
         facts_text = json.dumps(facts, ensure_ascii=False)
         try:
-            raw = await llm.complete([("system", PROMPT), ("human", f"Факты: {facts_text}\n\nВопрос: {question}")])
+            raw = await llm.complete([("system", prompts.system(PROMPT)), ("human", prompts.data_block("Факты", facts) + "\n" + prompts.memory_block() + "\n" + prompts.data_block("Вопрос", question))],
+                                     task="answer", json_schema="", prompt_version="agent-answer-v2", temperature=0.0)
             raw = re.sub(r"[*#_`]", "", raw).strip()
             bad = invented_numbers(raw, _allowed(facts_text))
             if raw and not bad:
@@ -184,8 +187,8 @@ async def answer(question: str, state: dict) -> tuple[str, dict]:
             note = f", LLM недоступен: {type(exc).__name__}"
             log.warning("ответ на вопрос через LLM не удался: %s", type(exc).__name__)
     if text is None:
-        text, source = _rule_answer(question, facts), "rules"
+        text, source = fallback, "rules"
     trace = {"node": "answer", "tool": "llm" if source == "llm" else None,
              "summary": f"ответ по фактам ({'LLM' if source == 'llm' else 'шаблон'}{note})", "status": "ok",
-             "duration_ms": int((time.perf_counter() - started) * 1000)}
-    return text, trace
+             "duration_ms": int((time.perf_counter() - started) * 1000), **llm.completion_metadata()}
+    return text, trace, fallback

@@ -28,6 +28,10 @@ def test_legacy_app_import_preserves_state_cart_messages_and_order(tmp_path,data
     assert restored['messages'][0]['text']=='В Сочи — вдвоём'
     assert restored['messages'][0]['trace']==[{'node':'parse'}]
     assert len(restored['messages'])==1 and store.get_order('old_order')==order
+    assert restored['user_id'].startswith('u_') and len(restored['user_id'])==34
+    owner=restored['user_id']
+    migration.migrate_app(path,database_connections['gateway'])
+    assert store.get_session('legacy')['user_id']==owner
     previous = database_connections['gateway'].execute(text('select max(seq) from gateway.messages')).scalar_one()
     store.add_message(restored,'user','ещё сообщение')
     assert database_connections['gateway'].execute(text('select max(seq) from gateway.messages')).scalar_one()>previous

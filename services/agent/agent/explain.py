@@ -5,6 +5,7 @@
 в фактах; пакет, где это не так, получает шаблонное объяснение.
 """
 
+import copy
 import json
 import logging
 import re
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from agent import llm
+from agent import llm, prompts
 from common.facts import _allowed, invented_numbers
 
 log = logging.getLogger("agent.explain")
@@ -75,7 +76,8 @@ class Result:
 async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]) -> Result:
     """facts и templates — по меткам cheapest/balanced/comfort. Возвращает объяснения с рисками из шаблонов."""
     started = time.perf_counter()
-    res = Result(explanations={k: dict(v) for k, v in templates.items()})
+    llm.reset_metadata()
+    res = Result(explanations=copy.deepcopy(templates))
     used, note = [], ""
     if llm.mode() == "none":
         note = "шаблоны (LLM не подключён)"
@@ -84,20 +86,11 @@ async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]
         trip_numbers = _allowed(json.dumps(trip, ensure_ascii=False))
         allowed = _allowed(facts_text)  # для сводки — числа любого варианта
         own = {k: trip_numbers | _allowed(json.dumps(v, ensure_ascii=False)) for k, v in facts.items()}
-        messages = [("system", PROMPT), ("human", facts_text)]
+        messages = [("system", prompts.system(PROMPT)), ("human", prompts.data_block("Факты о поездке", {"путешественники": trip, "варианты": facts}) + "\n" + prompts.memory_block())]
         try:
-            raw = await llm.complete(messages)
-            try:
-                answer = Answer.model_validate(llm.extract_json(raw))
-            except (ValueError, ValidationError) as exc:
-                log.info("переспрашиваю LLM после %s", type(exc).__name__)
-                messages += [("ai", raw), ("human", f"Ответ не подошёл: {str(exc)[:200]}. Верни только JSON-объект.")]
-                raw = await llm.complete(messages)
-                try:
-                    answer = Answer.model_validate(llm.extract_json(raw))
-                except (ValueError, ValidationError):
-                    log.warning("LLM дважды вернул негодный JSON")
-                    raise
+            raw = await llm.complete(messages, task="explain", json_schema=Answer.model_json_schema(),
+                                     prompt_version="agent-explain-v2", temperature=0.0)
+            answer = Answer.model_validate(llm.extract_json(raw))
             for label in LABELS:
                 expl: Expl | None = getattr(answer, label)
                 if expl is None or not expl.why or label not in res.explanations:
@@ -114,8 +107,8 @@ async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]
             rest = [label for label in LABELS if label not in used]
             note = f"LLM объяснил {len(used)} из 3" + (f", шаблон: {', '.join(rest)}" if rest else "")
         except Exception as exc:  # сеть, лимит, мусор — объяснения всё равно будут
-            note = f"шаблоны (LLM недоступен: {type(exc).__name__}: {str(exc)[:80]})"
+            note = f"шаблоны (LLM недоступен: {type(exc).__name__})"
             log.warning("LLM-объяснения не удались: %s", type(exc).__name__)
-    res.trace = {"node": "explain", "tool": "llm" if used else None, "summary": note, "status": "ok",
-                 "duration_ms": int((time.perf_counter() - started) * 1000)}
+    res.trace = {"node": "explain", "tool": "llm" if used or res.summary else None, "summary": note, "status": "ok",
+                 "duration_ms": int((time.perf_counter() - started) * 1000), **llm.completion_metadata()}
     return res

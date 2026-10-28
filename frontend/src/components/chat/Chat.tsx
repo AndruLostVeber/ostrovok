@@ -4,6 +4,7 @@ import { entryTitle, type Trip } from "../../hooks/useTrip";
 import type { Action } from "../../types";
 import { Composer } from "./Composer";
 import { MessageView } from "./MessageView";
+import { TripPinned } from "./TripPinned";
 import { StepIndicator } from "./StepIndicator";
 
 // первые два — про Большой Сочи: там у нас подробные данные по районам
@@ -15,10 +16,10 @@ const EXAMPLES = [
 
 type Props = {
   t: Trip; menuOpen: boolean; panelOpen: boolean; badge: string | null; dot: boolean;
-  onOpenMenu: () => void; onTogglePanel: () => void; onOpenCart: () => void;
+  onOpenMenu: () => void; onTogglePanel: () => void; onOpenCart: () => void; onField: (field: string) => void;
 };
 
-export function Chat({ t, menuOpen, panelOpen, badge, dot, onOpenMenu, onTogglePanel, onOpenCart }: Props) {
+export function Chat({ t, menuOpen, panelOpen, badge, dot, onOpenMenu, onTogglePanel, onOpenCart, onField }: Props) {
   const bottom = useRef<HTMLDivElement>(null);
   const lastAgentId = [...t.messages].reverse().find((m) => m.role === "agent")?.id;
   const userWrote = t.messages.some((m) => m.role === "user");
@@ -64,6 +65,8 @@ export function Chat({ t, menuOpen, panelOpen, badge, dot, onOpenMenu, onToggleP
           {badge ? <span className="dot">{badge}</span> : dot && <span className="dot dot--plain" />}
         </button>
       </header>
+      {/* известные условия закреплены над лентой; на пустом экране приветствия их ещё нет */}
+      {userWrote && <TripPinned trip={t.trip} onField={onField} />}
 
       <div className="chat__scroll">
         {userWrote ? (
@@ -73,7 +76,7 @@ export function Chat({ t, menuOpen, panelOpen, badge, dot, onOpenMenu, onToggleP
                 active={m.id === lastAgentId && !t.pending && !ordered}
                 onAction={onAction} onAnswers={t.answerAll} onOpenCart={onOpenCart} />
             ))}
-            {t.pending && <StepIndicator kind={t.pending} />}
+            {t.pending && <StepIndicator kind={t.pending} steps={t.steps} streamAvailable={t.streamAvailable} />}
             {error}
             <div ref={bottom} />
           </div>
