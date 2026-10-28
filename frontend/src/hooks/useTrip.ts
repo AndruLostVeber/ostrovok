@@ -46,6 +46,9 @@ export function useTrip() {
   const [order, setOrder] = useState<Order>();
   const [meta, setMeta] = useState<Meta>();
   const [pending, setPending] = useState<PendingKind | null>(null);
+  const [steps, setSteps] = useState<{ node: string; summary: string; turn_id?: string; version?: number }[]>([]);
+  const [streamAvailable, setStreamAvailable] = useState(false);
+  const pendingRef = useRef(false);
   const [error, setError] = useState<string>();
   const started = useRef(false);
   const tripRef = useRef<TripState | undefined>(undefined);
@@ -57,6 +60,8 @@ export function useTrip() {
 
   const run = useCallback(async (kind: PendingKind, fn: () => Promise<void>) => {
     setPending(kind);
+    pendingRef.current = true;
+    setSteps([]);
     setError(undefined);
     try {
       await fn();
@@ -64,6 +69,7 @@ export function useTrip() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setPending(null);
+      pendingRef.current = false;
       refreshMeta();
     }
   }, [refreshMeta]);
@@ -89,6 +95,7 @@ export function useTrip() {
       save(r.session_id);
       setSessionId(r.session_id);
       setMessages(r.messages);
+      tripRef.current = r.state;
       setTrip(r.state);
       setCart(undefined);
       setOrder(undefined);
@@ -98,7 +105,18 @@ export function useTrip() {
     if (started.current) return; // StrictMode в dev вызывает эффект дважды
     started.current = true;
     const link = readLink();
-    if (link.trip) save(link.trip);
+    if (link.trip && link.bundle) {
+      run("start", async () => {
+        const r = await api.share(link.trip!, link.bundle!);
+        save(r.session_id);
+        setSessionId(r.session_id);
+        setMessages(r.messages);
+        tripRef.current = r.state;
+        setTrip(r.state);
+        await syncCart(r.session_id, r.state);
+      });
+      return;
+    }
     const saved = readSaved();
     if (!saved) {
       newTrip();
@@ -128,6 +146,15 @@ export function useTrip() {
   useEffect(() => {
     if (!sessionId) return;
     const source = new EventSource(`/api/sessions/${sessionId}/stream`);
+    source.onopen = () => setStreamAvailable(true);
+    source.onerror = () => setStreamAvailable(false);
+    source.addEventListener("step", (event) => {
+      if (!pendingRef.current) return;
+      try {
+        const step = JSON.parse((event as MessageEvent).data) as { node: string; summary: string; turn_id?: string; version?: number };
+        if (typeof step.summary === "string" && step.version === tripRef.current?.version) setSteps((previous) => [...previous.slice(-19), step]);
+      } catch { /* reconnect uses Last-Event-ID; malformed events are ignored */ }
+    });
     source.addEventListener("final", (event) => {
       const result = JSON.parse((event as MessageEvent).data) as TurnResponse;
       applyTurn(result);
@@ -137,8 +164,18 @@ export function useTrip() {
         else setOrder(undefined);
       }
     });
-    return () => source.close();
+    return () => { source.close(); setStreamAvailable(false); };
   }, [sessionId]);
+
+  const forget = () => run("start", async () => {
+    await api.forget();
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* private browsing */ }
+    setMessages([]); setTrip(undefined); tripRef.current = undefined;
+    setCart(undefined); setOrder(undefined); setSessionId(undefined);
+    const r = await api.createSession();
+    save(r.session_id); setSessionId(r.session_id); setMessages(r.messages);
+    tripRef.current = r.state; setTrip(r.state);
+  });
 
   const send = (text: string) => {
     if (!sessionId) return;
@@ -196,7 +233,7 @@ export function useTrip() {
 
   return {
     sessionId, messages, trip, cart, order: trip?.order_id === order?.order_id ? order : undefined, meta, pending, error,
-    send, act, answerAll, updateBrief, pay, requestAfterPurchase, newTrip,
+    send, act, answerAll, updateBrief, pay, requestAfterPurchase, newTrip, forget, steps, streamAvailable,
     dismissError: () => setError(undefined),
   };
 }

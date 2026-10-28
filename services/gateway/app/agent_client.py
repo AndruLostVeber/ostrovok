@@ -17,7 +17,7 @@ async def turn(request, on_step=None):
         async for event in rpc.AgentStub(connection).TurnStream(pb.TurnRequest(session_id=request["session_id"],
                 user_id=request.get("user_id", ""), state_json=json.dumps(request["state"]),
                 state_version=request["state"].get("version", 0), event_json=json.dumps(request["event"]),
-                context_json=json.dumps({"history": request.get("history", []), "profile": request.get("profile", {}), "summary": request.get("summary", "")}),
+                context_json=json.dumps({"user_id": request.get("user_id", ""), "session_id": request["session_id"], "history": request.get("history", []), "profile": request.get("profile", {}), "summary": request.get("summary", "")}),
                 schema_version=SCHEMA_VERSION), timeout=timeout(), metadata=metadata()):
             if event.WhichOneof("event") == "step" and on_step:
                 await on_step(event.step)
