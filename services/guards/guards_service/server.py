@@ -114,9 +114,6 @@ class Service(rpc.GuardsServicer):
     async def CheckInput(self, request, context):
         started = time.perf_counter()
         result = input_verdict(request.text)
-        if result['verdict'] == 'block':
-            label = 'card' if 'карта' in result['labels'] else 'injection'
-            result['refusal_text'] = policy()['labels'][label]['refusal_text']
         if not result['labels'] and not re.search(policy()['travel_pattern'], result['sanitized_text'], re.I):
             result['labels'].append('off_topic')
             result['rules'].append('topic:informational_only')
