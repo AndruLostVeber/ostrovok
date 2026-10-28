@@ -1,4 +1,4 @@
-FROM node:22.23.4-alpine AS build
+FROM node:22.23.4-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund

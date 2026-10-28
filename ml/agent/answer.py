@@ -182,7 +182,7 @@ async def answer(question: str, state: dict) -> tuple[str, dict]:
                 note = f", числа не из фактов: {sorted(bad)[:3]}" if bad else ", пустой ответ"
         except Exception as exc:
             note = f", LLM недоступен: {type(exc).__name__}"
-            log.warning("ответ на вопрос через LLM не удался: %s", exc)
+            log.warning("ответ на вопрос через LLM не удался")
     if text is None:
         text, source = _rule_answer(question, facts), "rules"
     trace = {"node": "answer", "tool": "llm" if source == "llm" else None,

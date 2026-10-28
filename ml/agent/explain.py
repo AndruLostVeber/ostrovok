@@ -101,13 +101,13 @@ async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]
             try:
                 answer = Answer.model_validate(llm.extract_json(raw))
             except (ValueError, ValidationError) as exc:
-                log.info("переспрашиваю LLM: %s | ответ: %s", exc, raw[:600])
+                log.info("переспрашиваю LLM: %s", type(exc).__name__)
                 messages += [("ai", raw), ("human", f"Ответ не подошёл: {str(exc)[:200]}. Верни только JSON-объект.")]
                 raw = await llm.complete(messages)
                 try:
                     answer = Answer.model_validate(llm.extract_json(raw))
                 except (ValueError, ValidationError):
-                    log.warning("LLM дважды вернул негодный JSON: %s", raw[:600])
+                    log.warning("LLM дважды вернул негодный JSON")
                     raise
             for label in LABELS:
                 expl: Expl | None = getattr(answer, label)
@@ -116,7 +116,7 @@ async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]
                 # число должно быть из фактов именно этого варианта: «50 м до пляжа» у соседа — не наше
                 bad = invented_numbers(" ".join(expl.why + expl.tradeoffs), own.get(label, set()))
                 if bad:
-                    log.info("%s: числа не из фактов %s — оставляю шаблон", label, bad)
+                    log.info("%s: числа не из фактов — оставляю шаблон", label)
                     continue
                 res.explanations[label].update(why=expl.why, tradeoffs=expl.tradeoffs)
                 used.append(label)
@@ -126,7 +126,7 @@ async def explain(trip: dict, facts: dict[str, dict], templates: dict[str, dict]
             note = f"LLM объяснил {len(used)} из 3" + (f", шаблон: {', '.join(rest)}" if rest else "")
         except Exception as exc:  # сеть, лимит, мусор — объяснения всё равно будут
             note = f"шаблоны (LLM недоступен: {type(exc).__name__}: {str(exc)[:80]})"
-            log.warning("LLM-объяснения не удались: %s", exc)
+            log.warning("LLM-объяснения не удались")
     res.trace = {"node": "explain", "tool": "llm" if used else None, "summary": note, "status": "ok",
                  "duration_ms": int((time.perf_counter() - started) * 1000)}
     return res
