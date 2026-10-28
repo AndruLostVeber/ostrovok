@@ -20,8 +20,8 @@ def invented_numbers(text: str, allowed: set[str]) -> set[str]:
 
 # Публичные функции ниже сохраняют прежнюю числовую проверку агента и добавляют
 # проверку именно денежных утверждений: даты, рейсы и температуры — не цены.
-_AMOUNT = r'\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?'
-_MONEY = re.compile(r'(?<![\w\d])(' + _AMOUNT + r')\s*(?:₽|руб(?:\.|лей|ля|ль)?\b|RUB\b)', re.I)
+_AMOUNT = r'(?:[+\-−][ \u00a0\u202f]*)?\d(?:[\d.,_ \u00a0\u202f]*\d)?(?:[eE][+\-]?\d+)?'
+_MONEY = re.compile(r'(?<![\w.,+\-−])(' + _AMOUNT + r')\s*(?:₽|руб(?:\.|лей|ля|ль)?\b|RUB\b)', re.I)
 _URL = re.compile(r'https?://[^\s<>"\]\)]+', re.I)
 
 
@@ -39,7 +39,7 @@ def money_values(facts):
     """Цены/бюджет и попарные разницы итогов пакетов, без арифметики над ID."""
     if isinstance(facts, FactIndex):
         return facts.amounts
-    amounts, totals = set(), set()
+    amounts, totals = set(), []
     def visit(value, key=''):
         if isinstance(value, dict):
             for name, child in value.items():
@@ -52,18 +52,34 @@ def money_values(facts):
             if number is not None:
                 amounts.add(number)
                 if key == 'total_rub':
-                    totals.add(number)
+                    totals.append(number)
     visit(facts)
-    amounts.update(abs(first-second) for first in totals for second in totals)
+    amounts.update(abs(first-second) for index,first in enumerate(totals) for second in totals[index+1:])
     return amounts
 
 
+def _money_decimal(token):
+    """Разбирает весь денежный токен, включая знак и RU/EN группировку тысяч."""
+    value = re.sub(r'[ \u00a0\u202f]', '', token).replace('−','-')
+    if re.fullmatch(r'[+\-]?\d+(?:[.,]\d{1,2})?',value):
+        return _decimal(value)
+    if re.fullmatch(r'[+\-]?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?',value):
+        return _decimal(value.replace(',',''))
+    if re.fullmatch(r'[+\-]?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?',value):
+        return _decimal(value.replace('.',''))
+    return None
+
+
 def unsupported_money(text, facts):
-    """Неподтверждённые суммы в рублях с допуском один рубль."""
+    """Неподтверждённые суммы (допуск 1 ₽); неоднозначный токен всегда отклоняется."""
     allowed = money_values(facts)
-    return [amount for match in _MONEY.finditer(text)
-            if (amount := _decimal(match.group(1))) is not None
-            and not any(abs(amount-number) <= 1 for number in allowed)]
+    unsupported = []
+    for match in _MONEY.finditer(text):
+        token = match.group(1)
+        amount = _money_decimal(token)
+        if amount is None or not any(abs(amount-number) <= 1 for number in allowed):
+            unsupported.append(token if amount is None else amount)
+    return unsupported
 
 
 def booking_urls(facts):

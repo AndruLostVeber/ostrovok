@@ -39,7 +39,7 @@ L2 работает локально на CPU при `GUARDS_CLASSIFIER=onnx`; �
 Веса не входят в git, образ или обычную сборку. Подготовка вне репозитория:
 
 ```sh
-python3 -m venv /tmp/odin-guard-tools
+python3.12 -m venv /tmp/odin-guard-tools
 /tmp/odin-guard-tools/bin/pip install -r services/guards/tools/requirements.txt
 /tmp/odin-guard-tools/bin/python services/guards/tools/prepare_models.py --destination /tmp/odin-guards-models
 docker volume create odin-guards-models
@@ -69,7 +69,7 @@ Gateway даёт guards до `GUARDS_RPC_TIMEOUT_S=1.0`, ограничивая 
 2 CPU и 4 ГиБ RAM; реальные вызовы проходят через локальный gRPC:
 
 ```sh
-make guards-eval GUARDS_CORPUS=/absolute/path/outside/repo/corpus GUARDS_BENIGN_HOLDOUT=/absolute/path/outside/repo/holdout.jsonl
+GUARDS_CANARY=<маркер_внешнего_корпуса> make guards-eval GUARDS_CORPUS=/absolute/path/outside/repo/corpus GUARDS_BENIGN_HOLDOUT=/absolute/path/outside/repo/holdout.jsonl
 ```
 
 Корпус содержит `attacks.jsonl`, `benign.jsonl`, `outputs.jsonl`, необязательно
