@@ -99,7 +99,46 @@ def test_named_destination_that_does_not_fit():
     chat = Chat()
     resp = chat.say(BASE + ", давай Сочи")
     assert any("Сочи сейчас не подходит" in n for n in chat.notices(resp))
-    assert chat.cards(resp), "вместо неподходящего — подходящие варианты"
+    assert not chat.cards(resp), "назвали Сочи — чужие города вместо него не подсовываем"
+
+
+def test_named_country_shows_only_its_cities():
+    chat = Chat()
+    resp = chat.say("В Россию в июле из Казани на неделю вдвоём")
+    shown = {c["destination_id"] for c in chat.cards(resp)}
+    assert shown and shown <= {"AER", "KRP", "LED", "SGS"}, shown  # Казань — город вылета, её не предлагаем
+    assert len(shown) > 3, "в названной стране — все подходящие города"
+    assert chat.state["brief"]["destination_scope"] == "Россия"
+
+
+def test_named_country_with_one_fit_jumps_to_bundles():
+    chat = Chat()
+    chat.say("В Египет в ноябре из Москвы на неделю вдвоём, только не Шарм")
+    assert chat.state["brief"]["destination_id"] == "HRG" and chat.state["stage"] == "options"
+
+
+def test_scope_survives_changed_conditions():
+    chat = Chat()
+    chat.say("В Турцию в июле из Москвы на неделю вдвоём")
+    resp = chat.say("а лучше в сентябре")
+    shown = {c["destination_id"] for c in chat.cards(resp)} | {chat.state["brief"]["destination_id"]} - {None}
+    assert shown and shown <= {"AYT", "IST"}, shown
+
+
+def test_other_country_lifts_scope():
+    chat = Chat()
+    chat.say("В Турцию в июле из Москвы на неделю вдвоём")
+    resp = chat.say("давай другую страну")
+    shown = {c["destination_id"] for c in chat.cards(resp)}
+    assert shown and not shown & {"AYT", "IST"}
+    assert chat.state["brief"]["destination_scope"] is None
+
+
+def test_scope_cleared_from_panel():
+    chat = Chat()
+    chat.say("В Турцию в июле из Москвы на неделю вдвоём")
+    resp = chat.say(action={"type": "update_brief", "patch": {"destination_scope": None}})
+    assert {c["destination_id"] for c in chat.cards(resp)} - {"AYT", "IST"}
 
 
 def test_hidden_interests_rank_destinations():

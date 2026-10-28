@@ -189,7 +189,7 @@ def parse_redirect(text: str) -> dict:
     if excluded := re.findall(r"(?:кроме|только не|не хочу в|но не)\s+([а-я-]{4,})", t):
         out["exclude"] = excluded
     m = re.search(r"(?:давай|покажи|лучше)\s+(?:лучше\s+|в\s+|на\s+)?([а-я-]{4,})", t)
-    if m and not m.group(1).startswith(("друг", "что")):
+    if m and not m.group(1).startswith(("друг", "что", *MONTHS)):  # «а лучше в сентябре» — это дата, не место
         out["destination"] = m.group(1)
     # «В Сочи в июле», «хочу в Красную Поляну» — место с большой буквы после «в/на»; месяц с большой буквы — не место
     elif (m := re.search(r"(?:^|\s)(?:[Вв]о?|[Нн]а)\s+([А-ЯЁ][а-яё-]{2,})", text)) and not m.group(1).lower().startswith(

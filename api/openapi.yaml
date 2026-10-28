@@ -641,6 +641,9 @@ components:
         wanted_destination:
           type: [string, "null"]
           description: "Место, которое назвал пользователь («в Сочи»): держится, пока агент уточняет даты и состав, затем выбирается"
+        destination_scope:
+          type: [string, "null"]
+          description: "Город или страна из запроса («в Сочи», «в Турцию»): направления ищутся только там, пока пользователь не попросит другое место"
         transport:
           type: string
           enum: [included, none]
