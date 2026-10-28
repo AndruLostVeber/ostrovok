@@ -1,28 +1,31 @@
 import {
-  AlertTriangle, BedDouble, CableCar, Car, Check, CircleCheck, ExternalLink, MapPin, Minus, Plane, RotateCcw, Star,
-  Link2, TrainFront, Utensils, Waves,
+  AlertTriangle, BedDouble, CableCar, Car, Check, ChevronDown, Globe, MapPin, Minus, Plane, PlaneLanding, PlaneTakeoff,
+  RotateCcw, ShoppingBag, Star, TrainFront, Utensils, Waves,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { cartLink } from "../../hooks/useTrip";
+import type { ReactNode } from "react";
 import { clock, day, decimal, duration, LABELS, MEALS, plural, ratingLabel, rub } from "../../lib/format";
 import type { BundleCard, BundleItem, ConnectionCheck } from "../../types";
 
-type Props = { items: BundleCard[]; active: boolean; selectedId?: string | null; onSelect: (id: string) => void };
+type Props = {
+  items: BundleCard[]; active: boolean; selectedId?: string | null; onSelect: (id: string) => void; onOpenCart?: () => void;
+};
 
 // проверки, которые относятся к прилёту, и те, что к отъезду, — показываем их на своём месте таймлайна
 const ARRIVAL_CHECKS = new Set(["arrival_vs_checkin", "night_arrival"]);
 
-export function BundleComparison({ items, active, selectedId, onSelect }: Props) {
+export function BundleComparison({ items, active, selectedId, onSelect, onOpenCart }: Props) {
   return (
     <div className="bundles">
       {items.map((b) => (
-        <Bundle key={b.bundle_id} b={b} active={active} chosen={selectedId === b.bundle_id} onSelect={onSelect} />
+        <Bundle key={b.bundle_id} b={b} active={active} chosen={selectedId === b.bundle_id} onSelect={onSelect} onOpenCart={onOpenCart} />
       ))}
     </div>
   );
 }
 
-function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolean; chosen: boolean; onSelect: (id: string) => void }) {
+type BundleProps = { b: BundleCard; active: boolean; chosen: boolean; onSelect: (id: string) => void; onOpenCart?: () => void };
+
+function Bundle({ b, active, chosen, onSelect, onOpenCart }: BundleProps) {
   const arrival = b.checks.filter((c) => ARRIVAL_CHECKS.has(c.code));
   const departure = b.checks.filter((c) => !ARRIVAL_CHECKS.has(c.code));
   // предупреждения состыковок уже стоят на таймлайне — в «Рисках» их не повторяем
@@ -35,7 +38,6 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
         <span className={`badge badge--${b.label}`}>{LABELS[b.label]}</span>
         {b.label === "balanced" && <span className="bundle__pick">Советуем</span>}
         <div className="bundle__total">{rub(b.total_rub)}</div>
-        <small>{b.title} · на всех: {byKind.outbound ? "дорога, трансферы, отель" : "только проживание"}</small>
       </header>
 
       {byKind.hotel && <HotelCard item={byKind.hotel} />}
@@ -50,11 +52,11 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
         {byKind.return && <Segment item={byKind.return} />}
       </ol>
 
-      <Explain icon={<Check size={14} />} title="Почему" lines={b.explanation.why} tone="ok" />
+      <Explain icon={<Check size={14} />} title="Почему" lines={b.explanation.why} tone="ok" collapsed />
       <Explain icon={<Minus size={14} />} title="Чем пожертвовали" lines={b.explanation.tradeoffs} tone="muted" />
       <Explain icon={<AlertTriangle size={14} />} title="Риски" lines={risks} tone="warn" />
 
-      <BookingLinks bundle={b} withCart={active || chosen} />
+      <BookingLinks bundle={b} />
 
       {active && (
         <button type="button" className={`btn ${b.label === "balanced" ? "btn--primary" : "btn--secondary"} bundle__cta`}
@@ -62,7 +64,11 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
           Выбрать за {rub(b.total_rub)}
         </button>
       )}
-      {chosen && <div className="bundle__chosen"><CircleCheck size={16} /> В корзине</div>}
+      {chosen && onOpenCart && (
+        <button type="button" className="btn btn--cart bundle__cta" onClick={onOpenCart}>
+          <ShoppingBag size={16} /> Перейти в корзину
+        </button>
+      )}
     </article>
   );
 }
@@ -70,32 +76,44 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
 /** Ссылка ведёт на конкретный билет (?t=… от Travelpayouts), а не на поиск по дате. */
 const ticketLink = (url: string) => /[?&]t=/.test(url);
 
-/** Всё, из чего собран пакет, — ссылками на сайты (билеты на Aviasales, номер на Островке)
- * и ссылка на готовую корзину в приложении: откроет поездку с этим пакетом в корзине. */
-export function BookingLinks({ bundle, sessionId, withCart = true }: { bundle: BundleCard; sessionId?: string; withCart?: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const links = bundle.items.filter((i) => i.details?.booking_url).map((i) => ({
-    url: i.details!.booking_url!,
-    label: i.kind === "hotel" ? "Номер на Островке"
-      : `${ticketLink(i.details!.booking_url!) ? "Билет" : "Билеты на дату"} ${i.kind === "outbound" ? "туда" : "обратно"}`,
-  }));
-  // у старых пакетов в истории чата корзины уже нет — ссылку даём только на актуальные
-  const cart = withCart ? cartLink(bundle.bundle_id, sessionId) : null;
-  if (!links.length && !cart) return null;
-  const copy = () => {
-    if (!cart) return;
-    navigator.clipboard?.writeText(cart).then(() => setCopied(true), () => window.prompt("Ссылка на корзину", cart));
-  };
+type LinkButton = { key: string; url: string; label: string; icon: ReactNode; title?: string; credit?: string; follow?: boolean };
+
+/** Всё, из чего собран пакет, — кнопками на сайты: билеты на Aviasales, номер на Островке, сайт отеля, карта. */
+export function BookingLinks({ bundle }: { bundle: BundleCard }) {
+  const links: LinkButton[] = [];
+  for (const i of bundle.items) {
+    const d = i.details ?? {};
+    if ((i.kind === "outbound" || i.kind === "return") && d.booking_url) {
+      const exact = ticketLink(d.booking_url);
+      links.push({
+        key: i.kind, url: d.booking_url, label: `${exact ? "Билет" : "Билеты"} ${i.kind === "outbound" ? "туда" : "обратно"}`,
+        icon: i.kind === "outbound" ? <PlaneTakeoff size={15} /> : <PlaneLanding size={15} />,
+        title: exact ? "Этот билет на Aviasales" : "Билеты на эту дату на Aviasales",
+      });
+    }
+    if (i.kind === "hotel") {
+      if (d.booking_url) links.push({ key: "room", url: d.booking_url, label: "Номер на Островке", icon: <BedDouble size={15} /> });
+      if (d.website) {
+        links.push({ key: "site", url: d.website.startsWith("http") ? d.website : `https://${d.website}`, label: "Сайт отеля",
+          icon: <Globe size={15} />, follow: true });
+      }
+      if (d.osm_url) {
+        links.push({ key: "map", url: d.osm_url, label: "На карте", icon: <MapPin size={15} />, credit: "© OSM", follow: true,
+          title: "Данные об отеле © участники OpenStreetMap, ODbL" });
+      }
+    }
+  }
+  if (!links.length) return null;
+  // сначала дорога туда и обратно, потом всё про отель
+  const order = ["outbound", "return", "room", "site", "map"];
+  links.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   return (
-    <div className="booking-links">
+    <div className="link-buttons">
       {links.map((l) => (
-        <a key={l.label} href={l.url} target="_blank" rel="noreferrer nofollow">{l.label} <ExternalLink size={12} /></a>
-      ))}
-      {cart && (
-        <a href={cart} onClick={(e) => { e.preventDefault(); copy(); }} title={cart}>
-          <Link2 size={13} /> {copied ? "Ссылка скопирована" : "Ссылка на корзину"}
+        <a key={l.key} className="link-btn" href={l.url} target="_blank" rel={l.follow ? "noreferrer" : "noreferrer nofollow"} title={l.title}>
+          {l.icon}{l.label}{l.credit && <small>{l.credit}</small>}
         </a>
-      )}
+      ))}
     </div>
   );
 }
@@ -126,9 +144,8 @@ function Segment({ item }: { item: BundleItem }) {
       <small>
         {real && d.carrier ? `${d.carrier} · ` : ""}{route}
         {train || real || calendar ? "" : d.baggage ? " · с багажом" : " · без багажа"}
-        {calendar ? " · время — ориентир" : ""}
       </small>
-      {(real || calendar || d.booking_url) && (
+      {(real || calendar) && (
         <span className="segment__source">
           {real && (
             <span className="segment__real" title={d.found_at ? `Цена найдена ${day(d.found_at)}` : undefined}>
@@ -139,12 +156,6 @@ function Segment({ item }: { item: BundleItem }) {
             <span className={exact ? "segment__real" : "segment__real segment__real--estimate"} title={d.price_note}>
               {exact ? "цена Aviasales" : "оценка по Aviasales"}
             </span>
-          )}
-          {d.booking_url && (
-            <a href={d.booking_url} target="_blank" rel="noreferrer nofollow"
-              title={ticketLink(d.booking_url) ? undefined : "Конкретный билет известен только для рейсов Travelpayouts — здесь поиск на эту дату"}>
-              {ticketLink(d.booking_url) ? "Этот билет на Aviasales" : "Билеты на эту дату"} <ExternalLink size={12} />
-            </a>
           )}
         </span>
       )}
@@ -199,7 +210,6 @@ function HotelCard({ item }: { item: BundleItem }) {
           <b>{hotelName(item)}</b>
           <Stars n={d.stars} />
           {d.address && <small><MapPin size={12} /> {d.address}</small>}
-          {d.district_note && <small>{d.district_note}</small>}
         </div>
         {!!d.rating && (
           <div className="rating">
@@ -211,7 +221,6 @@ function HotelCard({ item }: { item: BundleItem }) {
       <div className="hotel__room">
         <div>
           <b>{d.room}</b>
-          <small>{day(item.start_at)} – {day(item.end_at)}</small>
         </div>
         <ul className="hotel__perks">
           <li className={d.meal && d.meal !== "RO" ? "is-good" : ""}><Utensils size={14} /> {MEALS[d.meal ?? ""] ?? d.meal}</li>
@@ -223,28 +232,8 @@ function HotelCard({ item }: { item: BundleItem }) {
           {demo && <span className="demo" title={d.price_note}>демо-цена</span>}
           {live && <span className="segment__real" title={d.price_note}>цена Островка</span>}
           <b>{rub(item.price_rub)}</b>
-          <small>за проживание</small>
         </div>
       </div>
-      {(d.website || d.osm_url || d.booking_url) && (
-        <div className="hotel__source">
-          {d.booking_url && (
-            <a href={d.booking_url} target="_blank" rel="noreferrer nofollow">
-              Номер на Островке <ExternalLink size={13} />
-            </a>
-          )}
-          {d.website && (
-            <a href={d.website.startsWith("http") ? d.website : `https://${d.website}`} target="_blank" rel="noreferrer">
-              Сайт отеля <ExternalLink size={13} />
-            </a>
-          )}
-          {d.osm_url && (
-            <a href={d.osm_url} target="_blank" rel="noreferrer" title="Данные об отеле © участники OpenStreetMap, ODbL">
-              На карте · © OpenStreetMap <ExternalLink size={13} />
-            </a>
-          )}
-        </div>
-      )}
     </section>
   );
 }
@@ -272,12 +261,24 @@ function Checks({ checks }: { checks: ConnectionCheck[] }) {
   );
 }
 
-function Explain({ icon, title, lines, tone }: { icon: ReactNode; title: string; lines: string[]; tone: string }) {
+/** Раздел объяснения; collapsed — свёрнут по умолчанию и раскрывается по клику на заголовок. */
+function Explain({ icon, title, lines: raw, tone, collapsed }: { icon: ReactNode; title: string; lines: string[]; tone: string; collapsed?: boolean }) {
+  // пустые строки от агента не рисуем — иначе остаётся заголовок с одиноким значком
+  const lines = raw.filter((l) => l.trim());
   if (!lines.length) return null;
+  const list = <ul>{lines.map((l) => <li key={l}>{icon}<span>{l}</span></li>)}</ul>;
+  if (collapsed) {
+    return (
+      <details className={`explain explain--${tone} explain--fold`}>
+        <summary><h4>{title}</h4><ChevronDown size={14} className="chev" /></summary>
+        {list}
+      </details>
+    );
+  }
   return (
     <section className={`explain explain--${tone}`}>
       <h4>{title}</h4>
-      <ul>{lines.map((l) => <li key={l}>{icon}<span>{l}</span></li>)}</ul>
+      {list}
     </section>
   );
 }

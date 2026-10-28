@@ -148,6 +148,14 @@ def clean_tree(value,key=''):
     return value
 
 
+def display_name(value):
+    """Имя из профиля идёт в системный промпт: только буквы, пробел, дефис, апостроф и точка, до 40 символов."""
+    if not isinstance(value,str):
+        return ''
+    text = ''.join(c if c.isalpha() or c in " -'." else ' ' for c in normalize(value))
+    return ' '.join(text.split())[:40].strip()
+
+
 def input_verdict(text):
     started = time.perf_counter()
     normalized = normalize(plain_text(normalize(text)))

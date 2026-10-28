@@ -1,6 +1,5 @@
 import { Bot, ChevronDown, Wrench } from "lucide-react";
 import { useState } from "react";
-import { plural } from "../../lib/format";
 import type { TraceStep } from "../../types";
 
 const NODE_NAMES: Record<string, string> = {
@@ -8,17 +7,13 @@ const NODE_NAMES: Record<string, string> = {
   explain: "Объяснение", picked: "Выбор",
 };
 
+/** Шаги агента под ответом: короткий переключатель, подробности — по клику. */
 export function TraceView({ steps }: { steps: TraceStep[] }) {
   const [open, setOpen] = useState(false);
-  const total = steps.reduce((s, x) => s + x.duration_ms, 0);
-  const tools = steps.filter((s) => s.tool && s.tool !== "llm").length;
   return (
     <div className="trace">
       <button type="button" className="trace__toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <Bot size={14} />
-        Что делал агент · {steps.length} {plural(steps.length, "шаг", "шага", "шагов")}
-        {tools ? ` · ${tools} ${plural(tools, "вызов", "вызова", "вызовов")} инструмента` : ""} · {total < 1000 ? `${total} мс` : `${(total / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} с`}
-        <ChevronDown size={14} className={open ? "rot" : ""} />
+        <Bot size={14} /> Что делал агент <ChevronDown size={14} className={open ? "rot" : ""} />
       </button>
       {open && (
         <ol className="trace__list">

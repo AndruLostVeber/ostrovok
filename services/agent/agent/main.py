@@ -31,7 +31,8 @@ def health() -> dict:
 
 
 async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
-    initial = {"state": req.state.model_dump(), "event": req.event.model_dump(), "messages": [], "trace": TraceBuffer(on_step),
+    llm.set_user_name(req.profile.get("name"))
+    initial ={"state": req.state.model_dump(), "event": req.event.model_dump(), "messages": [], "trace": TraceBuffer(on_step),
                "next": "", "replan": False, "history": [h.model_dump() for h in req.history], "notes": [],
                "want": None, "guess": None, "exclude_names": [], "question": None}
     try:

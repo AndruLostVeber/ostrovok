@@ -1,7 +1,8 @@
-import { ArrowUp, X } from "lucide-react";
+import { Brush, PanelLeftOpen, PanelRight, PanelRightClose, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Trip } from "../../hooks/useTrip";
+import { entryTitle, type Trip } from "../../hooks/useTrip";
 import type { Action } from "../../types";
+import { Composer } from "./Composer";
 import { MessageView } from "./MessageView";
 import { StepIndicator } from "./StepIndicator";
 
@@ -12,8 +13,12 @@ const EXAMPLES = [
   "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет, без долгих перелётов",
 ];
 
-export function Chat({ t }: { t: Trip }) {
-  const [text, setText] = useState("");
+type Props = {
+  t: Trip; menuOpen: boolean; panelOpen: boolean; badge: string | null; dot: boolean;
+  onOpenMenu: () => void; onTogglePanel: () => void; onOpenCart: () => void;
+};
+
+export function Chat({ t, menuOpen, panelOpen, badge, dot, onOpenMenu, onTogglePanel, onOpenCart }: Props) {
   const bottom = useRef<HTMLDivElement>(null);
   const lastAgentId = [...t.messages].reverse().find((m) => m.role === "agent")?.id;
   const userWrote = t.messages.some((m) => m.role === "user");
@@ -24,11 +29,9 @@ export function Chat({ t }: { t: Trip }) {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [t.messages.length, t.pending]);
 
-  const submit = (value: string) => {
-    const v = value.trim();
-    if (!v || t.pending) return;
-    setText("");
-    t.send(v);
+  const send = (value: string) => {
+    if (!value || t.pending) return;
+    t.send(value);
   };
 
   const onAction = (action: Action) => {
@@ -37,51 +40,94 @@ export function Chat({ t }: { t: Trip }) {
     t.act(action, kind);
   };
 
+  const error = t.error && (
+    <div className="notice notice--error" role="alert">
+      <span>{t.error}</span>
+      <button type="button" className="icon-btn" onClick={t.dismissError} aria-label="Скрыть"><X size={16} /></button>
+    </div>
+  );
+
   return (
-    <section className="chat" aria-label="Диалог с агентом">
+    <section className={`chat${userWrote ? "" : " chat--empty"}`} aria-label="Диалог с агентом">
+      <header className="chat__head">
+        {!menuOpen && (
+          <span className="chat__tools">
+            <button type="button" className="icon-btn chat__tool" onClick={onOpenMenu} aria-label="Открыть меню" title="Открыть меню">
+              <PanelLeftOpen size={20} />
+            </button>
+          </span>
+        )}
+        <TripTitle t={t} />
+        <button type="button" className="icon-btn chat__tool chat__panel" onClick={onTogglePanel}
+          aria-label={panelOpen ? "Скрыть поездку" : "Показать поездку"} title={panelOpen ? "Скрыть поездку" : "Показать поездку"}>
+          {panelOpen ? <PanelRightClose size={20} /> : <PanelRight size={20} />}
+          {badge ? <span className="dot">{badge}</span> : dot && <span className="dot dot--plain" />}
+        </button>
+      </header>
+
       <div className="chat__scroll">
-        {!userWrote && (
-          <div className="hero">
-            <div className="hero__inner">
-              <h1>Оооодин запрос — и поездка собрана!</h1>
-              <p>Опишите поездку своими словами. Агент подберёт место по погоде, район и настоящий отель под ваши
-                пожелания и состыкует дорогу и заселение.</p>
-              <div className="examples">
-                {EXAMPLES.map((e) => (
-                  <button key={e} type="button" className="example" onClick={() => submit(e)} disabled={!!t.pending}>{e}</button>
-                ))}
-              </div>
+        {userWrote ? (
+          <div className="chat__inner">
+            {t.messages.map((m) => (
+              <MessageView key={m.id} message={m} trip={t.trip}
+                active={m.id === lastAgentId && !t.pending && !ordered}
+                onAction={onAction} onAnswers={t.answerAll} onOpenCart={onOpenCart} />
+            ))}
+            {t.pending && <StepIndicator kind={t.pending} />}
+            {error}
+            <div ref={bottom} />
+          </div>
+        ) : (
+          // пустой чат — как главная Островка: салатовый блок, в нём строка поиска
+          <div className="welcome">
+            <h1>Оооодин запрос — и поездка собрана!</h1>
+            <Composer hero disabled={!!t.pending || !t.sessionId} onSend={send}
+              placeholder="К тёплому морю в ноябре, вдвоём, недорого" />
+            <div className="examples">
+              {EXAMPLES.map((e) => (
+                <button key={e} type="button" className="example" onClick={() => send(e)} disabled={!!t.pending || !t.sessionId}>{e}</button>
+              ))}
             </div>
+            {error}
           </div>
         )}
-        <div className="chat__inner">
-          {t.messages.map((m) => (
-            <MessageView key={m.id} message={m} trip={t.trip}
-              active={m.id === lastAgentId && !t.pending && !ordered}
-              onAction={onAction} onAnswers={t.answerAll} />
-          ))}
-          {t.pending && <StepIndicator kind={t.pending} />}
-          {t.error && (
-            <div className="notice notice--error" role="alert">
-              <span>{t.error}</span>
-              <button type="button" className="icon-btn" onClick={t.dismissError} aria-label="Скрыть"><X size={16} /></button>
-            </div>
-          )}
-          <div ref={bottom} />
-        </div>
       </div>
-      <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(text); }}>
-        <label className="composer__field">
-          <span>{userWrote ? "Что поменять или спросить" : "Куда и как хотите поехать"}</span>
-          <textarea value={text} rows={1} onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(text); } }}
-            placeholder={ordered ? "Заказ оформлен" : userWrote ? "Например: а если на два дня позже?" : "К тёплому морю в ноябре, вдвоём, недорого"}
-            disabled={!!t.pending || !t.sessionId || ordered} />
-        </label>
-        <button type="submit" className="send" disabled={!text.trim() || !!t.pending} aria-label="Отправить">
-          <span className="send__text">{userWrote ? "Отправить" : "Найти"}</span><ArrowUp size={20} className="send__icon" />
-        </button>
-      </form>
+
+      {userWrote && (
+        <Composer disabled={!!t.pending || !t.sessionId || ordered} onSend={send}
+          placeholder={ordered ? "Заказ оформлен" : "Что поменять или спросить? Например: а если на два дня позже?"} />
+      )}
     </section>
+  );
+}
+
+/** Название поездки в шапке; кисточка рядом — переименовать. Пустое название возвращает исходное. */
+function TripTitle({ t }: { t: Trip }) {
+  const entry = t.trips.find((x) => x.id === t.sessionId);
+  const title = entryTitle(entry);
+  const [draft, setDraft] = useState<string | null>(null);
+
+  useEffect(() => setDraft(null), [t.sessionId]);
+
+  const save = () => {
+    if (draft !== null && t.sessionId && draft.trim() !== title) t.renameTrip(t.sessionId, draft);
+    setDraft(null);
+  };
+
+  if (draft !== null) {
+    return (
+      <form className="chat__title" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <input className="chat__rename" value={draft} maxLength={80} autoFocus aria-label="Название поездки"
+          onChange={(e) => setDraft(e.target.value)} onBlur={save} onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => e.key === "Escape" && setDraft(null)} />
+      </form>
+    );
+  }
+  return (
+    <div className="chat__title">
+      <b title={title}>{title}</b>
+      <button type="button" className="icon-btn chat__brush" onClick={() => setDraft(title)} disabled={!t.sessionId}
+        aria-label="Переименовать поездку" title="Переименовать"><Brush size={16} /></button>
+    </div>
   );
 }

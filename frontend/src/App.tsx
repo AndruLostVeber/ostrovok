@@ -1,55 +1,87 @@
-import { ClipboardList, Info, RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Chat } from "./components/chat/Chat";
 import { PlanPanel } from "./components/plan/PlanPanel";
-import { useTrip } from "./hooks/useTrip";
+import { Resizer } from "./components/shell/Resizer";
+import { Sidebar } from "./components/shell/Sidebar";
+import { usePrefs } from "./hooks/usePrefs";
+import { type PendingKind, useTrip } from "./hooks/useTrip";
 
-const LLM_NAMES = { gigachat: "GigaChat", openai: "LLM", none: "правила, без LLM" };
+// с этой ширины панель поездки — выезжающая шторка, а меню — шторка с другой стороны
+const NARROW_PANEL = "(max-width: 1099px)";
+const NARROW_MENU = "(max-width: 767px)";
+const narrow = (query: string) => window.matchMedia(query).matches;
+
+// пределы ширины, в которых содержимое панелей не ломается; чату оставляем не меньше CHAT_MIN
+const SIDE = { min: 220, max: 420, fallback: 272 };
+const PANEL = { min: 320, max: 560, fallback: 380 };
+const CHAT_MIN = 480;
+const GUTTERS = 24;
+const LAYOUT_KEY = "odin.layout";
+
+type Widths = { side: number; panel: number };
+
+function readWidths(): Widths {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}");
+    const pick = (v: unknown, lim: typeof SIDE) => (typeof v === "number" && v >= lim.min && v <= lim.max ? v : lim.fallback);
+    return { side: pick(saved.side, SIDE), panel: pick(saved.panel, PANEL) };
+  } catch {
+    return { side: SIDE.fallback, panel: PANEL.fallback };
+  }
+}
 
 export function App() {
-  const t = useTrip();
-  const [planOpen, setPlanOpen] = useState(false);
+  const [prefs, setPrefs] = usePrefs();
+  const t = useTrip(prefs.name);
+  // меню и панель поездки при открытии скрыты — открываются кнопками в шапке чата
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [widths, setWidths] = useState<Widths>(readWidths);
+  const lastKind = useRef<PendingKind | null>(null);
+  const hasInfo = t.messages.some((m) => m.role === "user");
   const badge = t.order ? "✓" : t.cart?.bundle ? "1" : null;
 
-  // на телефоне после оплаты или выбора пакета сразу показываем план
   useEffect(() => {
-    if (t.cart?.bundle || t.order) setPlanOpen(true);
+    if (t.pending) lastKind.current = t.pending;
+  }, [t.pending]);
+
+  // выбор пакета и оплата — явные действия, после них показываем корзину; при загрузке поездки панель не открываем
+  useEffect(() => {
+    if ((lastKind.current === "select_bundle" && t.cart?.bundle) || (lastKind.current === "pay" && t.order)) setPanelOpen(true);
   }, [t.cart?.bundle?.bundle_id, t.order?.order_id]);
 
-  return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <b className="brand__word">О!дин запрос</b>
-          <small>агент поездок на открытых данных</small>
-        </div>
-        <div className="topbar__status">
-          {t.meta && (
-            <>
-              <span className={`pill${t.meta.llm_mode === "none" ? " pill--muted" : ""}`}>
-                Агент: {LLM_NAMES[t.meta.llm_mode]}{t.meta.agent_mode === "mock" ? " · заглушки" : ""}
-              </span>
-              <span className="pill pill--muted" title={t.meta.data_notice}><Info size={13} /> Откуда данные</span>
-            </>
-          )}
-        </div>
-        <div className="topbar__actions">
-          <button type="button" className="btn btn--ghost plan-toggle" onClick={() => setPlanOpen(true)}>
-            <ClipboardList size={16} /> План{badge && <span className="dot">{badge}</span>}
-          </button>
-          <button type="button" className="btn btn--ghost" onClick={t.newTrip} disabled={!!t.pending}>
-            <RotateCcw size={16} /> <span className="hide-sm">Новая поездка</span>
-          </button>
-        </div>
-      </header>
+  const setWidth = (key: keyof Widths, value: number) => {
+    setWidths((w) => {
+      const next = { ...w, [key]: Math.round(value) };
+      try {
+        localStorage.setItem(LAYOUT_KEY, JSON.stringify(next));
+      } catch {
+        /* приватный режим — ширина живёт до перезагрузки */
+      }
+      return next;
+    });
+  };
+  const sideMax = () => Math.min(SIDE.max, innerWidth - CHAT_MIN - GUTTERS - (panelOpen ? widths.panel + GUTTERS : 0));
+  const panelMax = () => Math.min(PANEL.max, innerWidth - CHAT_MIN - GUTTERS - (menuOpen ? widths.side + GUTTERS : 0));
+  const style = { "--side-w": `${widths.side}px`, "--panel-w": `${widths.panel}px` } as CSSProperties;
 
-      <main className="layout">
-        <Chat t={t} />
-        <div className={`plan-wrap${planOpen ? " is-open" : ""}`}>
-          <div className="plan-backdrop" onClick={() => setPlanOpen(false)} aria-hidden />
-          <PlanPanel t={t} onClose={() => setPlanOpen(false)} />
-        </div>
-      </main>
+  return (
+    <div className={`app${menuOpen ? " app--menu" : ""}${panelOpen ? " app--panel" : ""}`} style={style}>
+      <Sidebar t={t} prefs={prefs} setPrefs={setPrefs}
+        onClose={() => setMenuOpen(false)} onPicked={() => narrow(NARROW_MENU) && setMenuOpen(false)} />
+      <Resizer edge="left" cssVar="--side-w" closingClass="app--side-closing" label="Ширина меню"
+        width={widths.side} min={SIDE.min} max={sideMax} fallback={SIDE.fallback}
+        onWidth={(w) => setWidth("side", w)} onClose={() => setMenuOpen(false)} />
+      <Chat t={t} menuOpen={menuOpen} panelOpen={panelOpen} badge={badge} dot={hasInfo && !panelOpen}
+        onOpenMenu={() => setMenuOpen(true)} onTogglePanel={() => setPanelOpen((v) => !v)} onOpenCart={() => setPanelOpen(true)} />
+      <Resizer edge="right" cssVar="--panel-w" closingClass="app--panel-closing" label="Ширина панели поездки"
+        width={widths.panel} min={PANEL.min} max={panelMax} fallback={PANEL.fallback}
+        onWidth={(w) => setWidth("panel", w)} onClose={() => setPanelOpen(false)} />
+      <div className="plan-wrap">
+        <div className="plan-backdrop" onClick={() => setPanelOpen(false)} aria-hidden />
+        <PlanPanel t={t} prefs={prefs} onClose={() => setPanelOpen(false)}
+          onApplied={() => narrow(NARROW_PANEL) && setPanelOpen(false)} />
+      </div>
     </div>
   );
 }

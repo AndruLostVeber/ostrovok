@@ -15,6 +15,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return resp.json() as Promise<T>;
 }
 
+const named = (userName?: string) => (userName?.trim() ? { user_name: userName.trim() } : {});
+
 const post = <T>(path: string, body?: unknown) =>
   call<T>(path, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
 
@@ -22,8 +24,11 @@ export const api = {
   meta: () => call<Meta>("/api/meta"),
   createSession: () => post<TurnResponse>("/api/sessions"),
   getSession: (id: string) => call<SessionView>(`/api/sessions/${id}`),
-  sendMessage: (id: string, text: string) => post<TurnResponse>(`/api/sessions/${id}/messages`, { text }),
-  sendAction: (id: string, action: Action & { version?: number }) => post<TurnResponse>(`/api/sessions/${id}/actions`, action),
+  // имя из профиля агент видит в системном промпте; пустое не отправляем
+  sendMessage: (id: string, text: string, userName?: string) =>
+    post<TurnResponse>(`/api/sessions/${id}/messages`, { text, ...named(userName) }),
+  sendAction: (id: string, action: Action & { version?: number }, userName?: string) =>
+    post<TurnResponse>(`/api/sessions/${id}/actions`, { ...action, ...named(userName) }),
   getCart: (id: string) => call<Cart>(`/api/sessions/${id}/cart`),
   checkout: (id: string, contact_name: string) =>
     post<Order>(`/api/sessions/${id}/checkout`, { contact_name, payment_method: "mock_card" }),

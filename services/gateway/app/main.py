@@ -34,6 +34,7 @@ app = FastAPI(title='gateway',version='0.3.0',lifespan=lifespan)
 class UserMessageRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     text: str = Field(min_length=1,max_length=2000)
+    user_name: str | None = Field(None,max_length=100)
 
 
 class Action(BaseModel):
@@ -46,6 +47,7 @@ class Action(BaseModel):
     bundle_id: str | None = None
     patch: dict | None = None
     version: int | None = Field(None,ge=0)
+    user_name: str | None = Field(None,max_length=100)
 
 
 class AddToCartRequest(BaseModel):
@@ -130,14 +132,20 @@ async def stream(session_id:str,request:Request,last_event_id:int=Header(0),afte
 
 @app.post('/api/sessions/{session_id}/messages')
 async def post_message(session_id:str,body:UserMessageRequest,idempotency_key:str | None=Header(None)):
-    return reply(await run_turn(session_id,{'kind':'message','text':body.text},idempotency_key))
+    event = {'kind':'message','text':body.text}
+    if body.user_name:
+        event['user_name'] = body.user_name
+    return reply(await run_turn(session_id,event,idempotency_key))
 
 
 @app.post('/api/sessions/{session_id}/actions')
 async def post_action(session_id:str,action:Action,idempotency_key:str | None=Header(None)):
     fields = action.model_dump(exclude_none=True)
     version = fields.pop('version',None)
-    return reply(await run_turn(session_id,{'kind':'action','action':fields,'version':version},idempotency_key))
+    event = {'kind':'action','action':fields,'version':version}
+    if user_name := fields.pop('user_name',None):
+        event['user_name'] = user_name
+    return reply(await run_turn(session_id,event,idempotency_key))
 
 
 @app.get('/api/sessions/{session_id}/cart')

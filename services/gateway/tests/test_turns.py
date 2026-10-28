@@ -75,6 +75,20 @@ def test_pii_absent_from_all_gateway_payloads(neighbors,database_connections):
     assert phone not in json.dumps(response,ensure_ascii=False)
 
 
+def test_profile_name_reaches_agent_context_only(neighbors,database_connections):
+    agent,_ = neighbors
+    sid = start()
+    event = {'kind':'message','text':'В Сочи','user_name':'Анна-Мария 123 <script>'}
+    assert asyncio.run(turns.run_turn(sid,event,uuid.uuid4().hex))['status']==200
+    request = agent.requests[-1][1]
+    assert json.loads(request.context_json)['profile']['name']=='Анна-Мария script'
+    assert 'user_name' not in json.loads(request.event_json)
+    c = database_connections['gateway']
+    for table in [m.messages,m.trip_state_history,m.outbox,m.idempotency_keys,m.stream_events]:
+        payload = json.dumps([dict(row) for row in c.execute(select(table)).mappings()],default=str,ensure_ascii=False)
+        assert 'Анна' not in payload
+
+
 def test_card_is_blocked_and_does_not_return_via_context(neighbors):
     agent,_ = neighbors
     sid = start(); before = STORE.get_session(sid); calls = agent.calls['TurnStream']

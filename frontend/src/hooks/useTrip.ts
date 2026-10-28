@@ -1,10 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
+import { tripSubtitle, tripTitle } from "../lib/summary";
 import type { Action, Cart, ChatMessage, Meta, Order, PostPurchaseKind, TripBrief, TripState, TurnResponse } from "../types";
 
 const SESSION_KEY = "odin.session";
+const TRIPS_KEY = "odin.trips";
+const MAX_TRIPS = 30;
+const LOCAL = "local-";
 
 export type PendingKind = "start" | "message" | "answers" | "select_destination" | "select_bundle" | "update_brief" | "pay";
+
+/** Поездка в левом меню. Учётных записей нет — список живёт в браузере, сами поездки на сервере.
+ * title — из первой реплики, custom — название, которое пользователь дал сам. */
+export interface TripEntry { id: string; title: string; custom?: string; subtitle?: string; updated: number }
+
+export const entryTitle = (e?: TripEntry) => e?.custom || e?.title || "Новая поездка";
 
 function readSaved(): string | null {
   try {
@@ -12,13 +22,6 @@ function readSaved(): string | null {
   } catch {
     return null;
   }
-}
-
-/** Ссылка открывает сохранённую поездку. Корзину меняет явный выбор пакета. */
-export function cartLink(bundleId: string, sessionId = readSaved()): string | null {
-  if (!sessionId) return null;
-  const q = new URLSearchParams({ trip: sessionId, bundle: bundleId });
-  return `${location.origin}${location.pathname}?${q}`;
 }
 
 /** ?trip=…&bundle=… из адреса — один раз при старте, потом адрес чистим. */
@@ -37,8 +40,24 @@ function save(id: string) {
   }
 }
 
+function readTrips(): TripEntry[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TRIPS_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((t) => t && typeof t.id === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
-export function useTrip() {
+function writeTrips(list: TripEntry[]) {
+  try {
+    localStorage.setItem(TRIPS_KEY, JSON.stringify(list.slice(0, MAX_TRIPS)));
+  } catch {
+    /* приватный режим */
+  }
+}
+
+export function useTrip(userName = "") {
   const [sessionId, setSessionId] = useState<string>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [trip, setTrip] = useState<TripState>();
@@ -47,9 +66,33 @@ export function useTrip() {
   const [meta, setMeta] = useState<Meta>();
   const [pending, setPending] = useState<PendingKind | null>(null);
   const [error, setError] = useState<string>();
+  const [entries, setEntries] = useState<TripEntry[]>(readTrips);
   const started = useRef(false);
   const tripRef = useRef<TripState | undefined>(undefined);
   tripRef.current = trip;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const nameRef = useRef(userName);
+  nameRef.current = userName;
+
+  const patchEntry = useCallback((id: string, patch: Partial<TripEntry>) => {
+    setEntries((list) => {
+      const old = list.find((e) => e.id === id);
+      const entry: TripEntry = { id, title: "", updated: Date.now(), ...old, ...patch };
+      if (old && JSON.stringify(old) === JSON.stringify(entry)) return list;
+      const next = [entry, ...list.filter((e) => e.id !== id)].sort((a, b) => b.updated - a.updated);
+      writeTrips(next);
+      return next;
+    });
+  }, []);
+
+  const dropEntries = useCallback((keep: (e: TripEntry) => boolean) => {
+    setEntries((list) => {
+      const next = list.filter(keep);
+      writeTrips(next);
+      return next;
+    });
+  }, []);
 
   const refreshMeta = useCallback(() => {
     api.meta().then(setMeta).catch(() => undefined);
@@ -70,8 +113,10 @@ export function useTrip() {
 
   const applyTurn = (r: TurnResponse) => {
     setMessages((m) => {
-      const known = new Set(m.map(x => x.id));
-      return [...m, ...r.messages.filter(x => !known.has(x.id))];
+      // ответ сервера уже содержит реплику пользователя — локальная копия больше не нужна
+      const kept = m.filter((x) => !x.id.startsWith(LOCAL));
+      const known = new Set(kept.map(x => x.id));
+      return [...kept, ...r.messages.filter(x => !known.has(x.id))];
     });
     if (!tripRef.current || r.version >= tripRef.current.version) {
       tripRef.current = r.state;
@@ -83,16 +128,60 @@ export function useTrip() {
     setCart(state.selected_bundle_id ? await api.getCart(id) : undefined);
   };
 
-  const newTrip = useCallback(() =>
-    run("start", async () => {
-      const r = await api.createSession();
-      save(r.session_id);
-      setSessionId(r.session_id);
-      setMessages(r.messages);
-      setTrip(r.state);
-      setCart(undefined);
-      setOrder(undefined);
-    }), [run]);
+  const show = (id: string, msgs: ChatMessage[], state: TripState) => {
+    save(id);
+    tripRef.current = state;
+    setSessionId(id);
+    setMessages(msgs);
+    setTrip(state);
+    setCart(undefined);
+    setOrder(undefined);
+  };
+
+  const create = useCallback(async () => {
+    const r = await api.createSession();
+    show(r.session_id, r.messages, r.state);
+    // пустые поездки без единой реплики в меню не копим
+    dropEntries((e) => !!(e.title || e.custom));
+    patchEntry(r.session_id, { updated: Date.now() });
+  }, [dropEntries, patchEntry]);
+
+  const load = useCallback(async (id: string) => {
+    try {
+      const view = await api.getSession(id);
+      show(view.session_id, view.messages, view.state);
+      patchEntry(view.session_id, {});
+      await syncCart(view.session_id, view.state);
+      if (view.state.order_id) setOrder(await api.getOrder(view.state.order_id));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        dropEntries((x) => x.id !== id);
+        await create();
+      } else throw e;
+    }
+  }, [create, dropEntries, patchEntry]);
+
+  /** Новая поездка. Если в текущей ещё ничего не написано — остаёмся в ней, как ChatGPT. */
+  const newTrip = useCallback(() => {
+    if (sessionId && !messagesRef.current.some((m) => m.role === "user")) return;
+    run("start", create);
+  }, [create, run, sessionId]);
+
+  const openTrip = useCallback((id: string) => {
+    if (id === sessionId) return;
+    run("start", () => load(id));
+  }, [load, run, sessionId]);
+
+  /** Убирает поездку только из меню этого браузера; на сервере она остаётся. */
+  const removeTrip = useCallback((id: string) => {
+    dropEntries((e) => e.id !== id);
+    if (id === sessionId) run("start", create);
+  }, [create, dropEntries, run, sessionId]);
+
+  /** Своё название поездки; пустое возвращает название из первой реплики. */
+  const renameTrip = useCallback((id: string, name: string) => {
+    patchEntry(id, { custom: name.trim().slice(0, 80) || undefined });
+  }, [patchEntry]);
 
   useEffect(() => {
     if (started.current) return; // StrictMode в dev вызывает эффект дважды
@@ -100,30 +189,14 @@ export function useTrip() {
     const link = readLink();
     if (link.trip) save(link.trip);
     const saved = readSaved();
-    if (!saved) {
-      newTrip();
-      return;
-    }
-    run("start", async () => {
-      try {
-        const view = await api.getSession(saved);
-        setSessionId(view.session_id);
-        setMessages(view.messages);
-        setTrip(view.state);
-        let state = view.state;
-        await syncCart(view.session_id, state);
-        if (state.order_id) setOrder(await api.getOrder(state.order_id));
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 404) {
-          const r = await api.createSession();
-          save(r.session_id);
-          setSessionId(r.session_id);
-          setMessages(r.messages);
-          setTrip(r.state);
-        } else throw e;
-      }
-    });
-  }, [newTrip, run]);
+    run("start", () => (saved ? load(saved) : create()));
+  }, [create, load, run]);
+
+  // название и подпись поездки в меню следуют за диалогом
+  useEffect(() => {
+    if (!sessionId) return;
+    patchEntry(sessionId, { title: tripTitle(messages), subtitle: tripSubtitle(trip) });
+  }, [sessionId, messages, trip, patchEntry]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -140,10 +213,15 @@ export function useTrip() {
     return () => source.close();
   }, [sessionId]);
 
+  const touch = () => sessionId && patchEntry(sessionId, { updated: Date.now() });
+
   const send = (text: string) => {
     if (!sessionId) return;
+    touch();
+    // реплика видна сразу, пока агент думает; при ошибке остаётся рядом с сообщением об ошибке
+    setMessages((m) => [...m, { id: `${LOCAL}${crypto.randomUUID()}`, role: "user", text, blocks: [] }]);
     run("message", async () => {
-      const r = await api.sendMessage(sessionId, text);
+      const r = await api.sendMessage(sessionId, text, nameRef.current);
       applyTurn(r);
       await syncCart(sessionId, r.state);
     });
@@ -151,8 +229,9 @@ export function useTrip() {
 
   const act = (action: Action, kind: PendingKind) => {
     if (!sessionId) return;
+    touch();
     run(kind, async () => {
-      const r = await api.sendAction(sessionId, { ...action, version: tripRef.current?.version });
+      const r = await api.sendAction(sessionId, { ...action, version: tripRef.current?.version }, nameRef.current);
       applyTurn(r);
       await syncCart(sessionId, r.state);
     });
@@ -161,10 +240,11 @@ export function useTrip() {
   /** Ответы на стопку карточек уходят по одному действию, показываем только итоговый ход. */
   const answerAll = (actions: Action[], _summary: string) => {
     if (!sessionId || !actions.length) return;
+    touch();
     run("answers", async () => {
       let last: TurnResponse | undefined;
       for (const action of actions) {
-        last = await api.sendAction(sessionId, { ...action, version: tripRef.current?.version });
+        last = await api.sendAction(sessionId, { ...action, version: tripRef.current?.version }, nameRef.current);
         applyTurn(last);
       }
 
@@ -175,6 +255,7 @@ export function useTrip() {
 
   const pay = (contactName: string) => {
     if (!sessionId) return;
+    touch();
     run("pay", async () => {
       const created = await api.checkout(sessionId, contactName);
       setOrder(created);
@@ -194,9 +275,12 @@ export function useTrip() {
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
 
+  // в меню — поездки, где уже что-то написано или есть своё название, и текущая
+  const trips = useMemo(() => entries.filter((e) => e.title || e.custom || e.id === sessionId), [entries, sessionId]);
+
   return {
     sessionId, messages, trip, cart, order: trip?.order_id === order?.order_id ? order : undefined, meta, pending, error,
-    send, act, answerAll, updateBrief, pay, requestAfterPurchase, newTrip,
+    trips, send, act, answerAll, updateBrief, pay, requestAfterPurchase, newTrip, openTrip, removeTrip, renameTrip,
     dismissError: () => setError(undefined),
   };
 }

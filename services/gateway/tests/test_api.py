@@ -68,6 +68,16 @@ def test_unknown_session_404(path, body):
     assert client.post(path, json=body).status_code == 404
 
 
+def test_profile_name_accepted_in_messages_and_actions():
+    sid = new_session()
+    turn = client.post(f"/api/sessions/{sid}/messages", json={"text": "к морю в ноябре", "user_name": "Андрей"})
+    assert turn.status_code == 200
+    assert all("Андрей" not in m["text"] for m in turn.json()["messages"])
+    turn = client.post(f"/api/sessions/{sid}/actions", json={"type": "answer_question", "question_id": "q_origin",
+                                                             "option_ids": ["MOW"], "user_name": "Андрей"})
+    assert turn.status_code == 200 and turn.json()["state"]["stage"] == "destinations"
+
+
 def test_bad_action_422():
     sid = new_session()
     assert client.post(f"/api/sessions/{sid}/actions", json={"type": "fly_to_moon"}).status_code == 422

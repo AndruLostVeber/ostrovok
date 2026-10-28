@@ -185,7 +185,7 @@ def test_expired_lease_replays_winner_without_recomputing(isolated,monkeypatch):
     store,_=isolated;sid=seed(store);calls=[]
     event={'kind':'message','text':'В Сочи'}
     digest=turns.request_hash(sid,event)
-    async def compute(s,event,on_step):
+    async def compute(s,event,on_step,user_name=''):
         calls.append(1)
         with store.transaction() as c:
             c.execute(text("UPDATE gateway.idempotency_keys SET lease_until=now()-interval '1 second' WHERE key='lease'"))

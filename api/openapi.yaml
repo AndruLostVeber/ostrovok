@@ -392,6 +392,7 @@ components:
       required: [text]
       properties:
         text: { type: string, minLength: 1, maxLength: 2000 }
+        user_name: { type: string, maxLength: 100, description: "Имя из профиля браузера. Только буквы, до 40 символов после очистки; агент видит его в системном промпте LLM, в историю не пишется" }
 
     Action:
       description: Действие пользователя в интерфейсе. Поля зависят от `type`.
@@ -408,6 +409,7 @@ components:
         bundle_id: { type: string, description: "select_bundle" }
         version: { type: integer, minimum: 0, description: "Версия показанной карточки" }
         patch: { $ref: "#/components/schemas/TripBriefPatch" }
+        user_name: { type: string, maxLength: 100, description: "Как в UserMessageRequest" }
 
     TurnResponse:
       type: object

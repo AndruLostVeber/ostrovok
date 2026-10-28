@@ -10,7 +10,7 @@ from collections import defaultdict
 from fastapi import HTTPException
 from common.grpc import call_context,timeout
 from common.schemas import validate_state,validate_patch
-from common.sanitize import clean_tree,REFUSAL
+from common.sanitize import clean_tree,display_name,REFUSAL
 from app import agent_client,mock_agent,neighbors
 from app.store import STORE,Conflict,LeaseLost,now
 
@@ -88,7 +88,7 @@ async def put_in_cart(s,bundle_id):
     s['state'].update(stage='cart',selected_bundle_id=bundle_id)
 
 
-async def compute(s,event,on_step):
+async def compute(s,event,on_step,user_name=''):
     kind = event['kind']
     if (event.get('action') or {}).get('type')=='select_bundle':
         await put_in_cart(s,event['action']['bundle_id'])
@@ -119,6 +119,9 @@ async def compute(s,event,on_step):
         return {'state':s['state'],'messages':[],'trace':[],'order':order,
             'extra':s['cart'] if kind=='cart' else req if kind=='post_purchase' else order}
     ctx,degraded = await neighbors.memory_context(s)
+    if user_name:
+        # Имя из профиля браузера живёт только в контексте хода: в событие, историю и outbox оно не попадает.
+        ctx['profile'] = {**ctx.get('profile',{}),'name':user_name}
     request = {'session_id':s['id'],'state':s['state'],'event':event,'user_id':s.get('user_id') or '',**ctx}
     reply = mock_agent.turn(request) if AGENT_MODE=='mock' else await agent_client.turn(request,on_step)
     last_llm_mode['value'] = reply.get('llm_mode','none')
@@ -166,6 +169,7 @@ async def run_turn(sid,event,idempotency_key):
                 await asyncio.sleep(.05)
             guards = []
             event = copy.deepcopy(event)
+            user_name = display_name(event.pop('user_name',None))
             input_text = event.get('text') or (event.get('action') or {}).get('free_text')
             try:
                 async with asyncio.timeout(timeout()):
@@ -203,7 +207,7 @@ async def run_turn(sid,event,idempotency_key):
                                 'options':'Собираю варианты','picked':'Проверяю пакет','clarify':'Уточняю условия'}
                             STORE.stream_step(sid,{'node':'agent','summary':labels.get(value.node,'Планирую поездку'),
                                 'attempt':attempt+1,'turn_id':owner})
-                        reply = await compute(s,event,step)
+                        reply = await compute(s,event,step,user_name)
                         s['state'] = clean_tree(reply['state'])
                         s['cart'] = clean_tree(s['cart'])
                         s['state']['version'] = s['version']+1

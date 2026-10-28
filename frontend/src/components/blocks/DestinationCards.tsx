@@ -51,7 +51,7 @@ export function DestinationCards({ items, rejected, active, selectedId, nights, 
                 ))}
                 <div className="dest-card__footer">
                   <div className="price">
-                    <small>ориентир{nights ? ` за ${nights} ${plural(nights, "ночь", "ночи", "ночей")}` : ""}</small>
+                    {!!nights && <small>за {nights} {plural(nights, "ночь", "ночи", "ночей")}</small>}
                     <b>от {rub(d.price_from_rub)}</b>
                   </div>
                   {active && (
@@ -78,10 +78,6 @@ export function DestinationCards({ items, rejected, active, selectedId, nights, 
           )}
         </div>
       )}
-      <p className="source">
-        Погода — средние за этот месяц по Open-Meteo, 2023–2025. Отели — OpenStreetMap, цены и наличие — демо;
-        перелёты и трансферы — синтетика, кроме помеченных цен из кэша Travelpayouts.
-      </p>
     </div>
   );
 }
