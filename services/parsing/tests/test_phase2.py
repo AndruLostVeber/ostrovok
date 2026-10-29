@@ -11,7 +11,7 @@ from sqlalchemy.exc import DataError
 from common.generated import parsing_pb2 as pb, parsing_pb2_grpc as rpc
 from common.grpc import channel,SCHEMA_VERSION
 from common.testing.stubs import running_service
-from travel_mcp import offer_store as store,models,network,sources,providers,catalog,flights,ostrovok_live,aviasales_live
+from travel_mcp import offer_store as store,models,network,sources,providers,catalog,flights
 from travel_mcp.grpc_server import Service
 
 DAY='2027-07-10'
@@ -185,11 +185,10 @@ def test_successful_first_provider_does_not_call_osm(monkeypatch):
     assert catalog.search_hotels('AER',DAY,7,2)
 
 
-def test_undocumented_sources_remain_off_even_with_environment_on(monkeypatch):
-    monkeypatch.setenv('HOTELS_LIVE','on')
-    monkeypatch.setenv('FLIGHTS_LIVE','on')
-    assert ostrovok_live.enabled() is False and aviasales_live.enabled() is False
-    disabled=[s for s in sources.registry() if s.id in {'ostrovok','aviasales_calendar','rzd','tutu'}]
+def test_undocumented_sources_are_absent_and_planned_ones_stay_off():
+    ids={s.id for s in sources.registry()}
+    assert not ids & {'ostrovok','aviasales_calendar','yandex_travel','sutochno','tripster','sputnik8'}
+    disabled=[s for s in sources.registry() if s.id in {'rzd','tutu','kiwitaxi','partner'}]
     assert all(s.live is False and not s.covers(catalog.destinations()['AER']) for s in disabled)
 
 

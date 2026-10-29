@@ -54,8 +54,6 @@ def _bundle_facts(b: dict) -> dict:
             return "добираетесь сами"
         if d.get("source") == "aviasales":
             return "настоящая: рейс из кэша Aviasales"
-        if d.get("source") == "aviasales_calendar":
-            return f"{d.get('price_note')}; время и авиакомпания — ориентир"
         return "синтетическая"
 
     def seg(s: dict) -> str:

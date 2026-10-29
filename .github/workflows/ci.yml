@@ -19,8 +19,6 @@ jobs:
       COMPOSE_PROJECT_NAME: odin-ci
       TEST_PROJECT: odin-tests
       LLM_PROVIDER: none
-      HOTELS_LIVE: 'off'
-      FLIGHTS_LIVE: 'off'
       TRAVELPAYOUTS_LIVE: 'off'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

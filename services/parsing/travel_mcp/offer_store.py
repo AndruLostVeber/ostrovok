@@ -9,7 +9,7 @@ import os
 import threading
 import uuid
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from sqlalchemy import select, insert, delete, func, text, Integer
 from sqlalchemy.dialects.postgresql import insert as upsert_pg
@@ -127,71 +127,6 @@ def log_fetch(store, origin, destination, period, rows, fetched_at=None):
     with store.transaction() as connection:
         record_fetch(connection,'travelpayouts','flight',request_key(origin,destination,period),
             {'origin':origin,'destination':destination,'period':period},'ok' if rows else 'empty',fetched_at=fetched_at)
-
-
-def log_error(store, source, kind, key, params=None):
-    with store.transaction() as connection:
-        record_fetch(connection,source,kind,key,params or {},'error',error='источник недоступен')
-
-
-def save_calendar(store, origin, destination, period, prices, fetched_at=None, **metrics):
-    fetched = stamp(fetched_at)
-    key = request_key(origin,destination,'calendar:'+period)
-    with store.transaction() as connection:
-        if not newer_snapshot(connection,key,'calendar',fetched):
-            return
-        connection.execute(delete(m.price_calendar).where(m.price_calendar.c.origin==origin,
-            m.price_calendar.c.destination==destination,m.price_calendar.c.period==period))
-        for day, price in prices.items():
-            connection.execute(insert(m.price_calendar).values(source='aviasales_calendar',origin=origin,
-                destination=destination,period=period,day=date.fromisoformat(day),price_rub=price,fetched_at=fetched))
-        record_fetch(connection,'aviasales_calendar','calendar',key,{'origin':origin,'destination':destination,'period':period},
-            'ok' if prices else 'empty',fetched_at=fetched,**metrics)
-
-
-def load_calendar(store, origin, destination, period, max_age_hours):
-    with store.transaction() as connection:
-        connection.execute(text('select pg_advisory_xact_lock(hashtext(:key))'),
-            {'key':'calendar:'+request_key(origin,destination,'calendar:'+period)})
-        row = latest(connection,request_key(origin,destination,'calendar:'+period),'calendar')
-        if row is None or max_age_hours is not None and not fresh(row,max_age_hours):
-            return None
-        rows = connection.execute(select(m.price_calendar).where(m.price_calendar.c.origin==origin,
-            m.price_calendar.c.destination==destination,m.price_calendar.c.period==period)).mappings()
-        return {row['day'].isoformat():row['price_rub'] for row in rows}
-
-
-def save_region(store, destination, region, fetched_at=None):
-    with store.transaction() as connection:
-        statement = upsert_pg(m.hotel_region).values(destination_id=destination,region=region,fetched_at=stamp(fetched_at))
-        connection.execute(statement.on_conflict_do_update(index_elements=['destination_id'],set_={
-            'region':statement.excluded.region,'fetched_at':statement.excluded.fetched_at},
-            where=m.hotel_region.c.fetched_at < statement.excluded.fetched_at))
-
-
-def load_region(store, destination):
-    with store.transaction() as connection:
-        row = connection.execute(select(m.hotel_region.c.region).where(m.hotel_region.c.destination_id==destination)).first()
-        return False if row is None else row[0]
-
-
-def save_offers(store,key,hotels,fetched_at=None,**metrics):
-    parts=key.split('|')
-    params={'destination_id':parts[0]}
-    if len(parts)>1 and len(parts[1])==10:
-        params['check_in']=parts[1]
-    return save(store,'ostrovok','hotel',key,hotels,params,fetched_at=fetched_at,**metrics)
-
-
-def load_offers(store, key, max_age_hours):
-    with store.transaction() as connection:
-        connection.execute(text('select pg_advisory_xact_lock(hashtext(:key))'), {'key':'hotel:'+key})
-        row = latest(connection,key,'hotel')
-        if not fresh(row,max_age_hours):
-            return None
-        payloads = list(connection.execute(select(m.offer.c.payload).where(m.offer.c.fetch_id==row['id'])
-            .order_by(m.offer.c.id)).scalars())
-        return payloads, row['fetched_at'].isoformat()
 
 
 def segments(store, origin, destination, day, max_age_days=DEFAULT_MAX_AGE_DAYS, limit=3):

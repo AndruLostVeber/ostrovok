@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import aviasales_live, offer_store, network
+from travel_mcp import offer_store, network
 
 log = logging.getLogger("travel_mcp.flights")
 _conn: offer_store.Store | None = None
@@ -55,6 +55,11 @@ def reset_cache() -> None:
     if _conn is not None:
         _conn.close()
     _conn, _ready = None, False
+
+
+def airport(place: dict) -> str:
+    """Код для Aviasales: у Красной Поляны и Шерегеша своего аэропорта нет — летим в AER и NOZ."""
+    return place.get("airport") or place["id"]
 
 
 def token() -> str:
@@ -155,7 +160,7 @@ def booking_url(row: dict, src: dict, dst: dict, day: date, adults: int = 1) -> 
         url = re.sub(r"(/search/[A-Z]{3}\d{4}[A-Z]{3})\d+", rf"\g<1>{max(1, adults)}", url, count=1)
     else:
         # формат поиска Aviasales: ORIGIN + ДДММ + DEST + число взрослых; у Поляны и Шерегеша — их аэропорты
-        url = f"{SEARCH_HOST}/search/{aviasales_live.airport(src)}{day:%d%m}{aviasales_live.airport(dst)}{max(1, adults)}"
+        url = f"{SEARCH_HOST}/search/{airport(src)}{day:%d%m}{airport(dst)}{max(1, adults)}"
     # Ссылки из DB уже абсолютные; число взрослых меняется и для них.
     if url.startswith(SEARCH_HOST+'/search/'):
         url = re.sub(r"(/search/[A-Z]{3}\d{4}[A-Z]{3})\d+",rf"\g<1>{max(1,adults)}",url,count=1)
@@ -170,7 +175,7 @@ def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
     """Реальные рейсы маршрута на дату в формате каталога. Пусто — зовущий берёт генератор."""
     if source() == "synthetic":
         return []
-    origin, destination = aviasales_live.airport(src), aviasales_live.airport(dst)
+    origin, destination = airport(src), airport(dst)
     refresh(data_dir, origin, destination, day)
     conn = _store(data_dir)
     if conn is None:

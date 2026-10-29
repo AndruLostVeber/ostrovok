@@ -132,8 +132,6 @@ function Segment({ item }: { item: BundleItem }) {
   const d = item.details ?? {};
   const train = d.mode === "train";
   const real = d.source === "aviasales";
-  const calendar = d.source === "aviasales_calendar";
-  const exact = calendar && !d.price_note?.startsWith("оценка");
   const route = d.stops
     ? `пересадка${d.via ? ` в ${d.via === "IST" ? "Стамбуле" : d.via}` : ""}${d.layover_min ? `, ждать ${duration(d.layover_min)}` : ""}`
     : "без пересадок";
@@ -143,20 +141,13 @@ function Segment({ item }: { item: BundleItem }) {
       <span>{clock(item.start_at)} → {clock(item.end_at)} · {duration(d.duration_min)}</span>
       <small>
         {real && d.carrier ? `${d.carrier} · ` : ""}{route}
-        {train || real || calendar ? "" : d.baggage ? " · с багажом" : " · без багажа"}
+        {train || real ? "" : d.baggage ? " · с багажом" : " · без багажа"}
       </small>
-      {(real || calendar) && (
+      {real && (
         <span className="segment__source">
-          {real && (
-            <span className="segment__real" title={d.found_at ? `Цена найдена ${day(d.found_at)}` : undefined}>
-              настоящая цена
-            </span>
-          )}
-          {calendar && (
-            <span className={exact ? "segment__real" : "segment__real segment__real--estimate"} title={d.price_note}>
-              {exact ? "цена Aviasales" : "оценка по Aviasales"}
-            </span>
-          )}
+          <span className="segment__real" title={d.found_at ? `Цена найдена ${day(d.found_at)}` : undefined}>
+            настоящая цена
+          </span>
         </span>
       )}
     </Row>
@@ -195,7 +186,6 @@ function HotelCard({ item }: { item: BundleItem }) {
   const d = item.details ?? {};
   const free = d.cancellation === "free";
   const demo = d.source === "osm";
-  const live = d.source === "ostrovok";
   return (
     <section className="hotel">
       <div className="hotel__cover">
@@ -230,7 +220,6 @@ function HotelCard({ item }: { item: BundleItem }) {
         </ul>
         <div className="hotel__price">
           {demo && <span className="demo" title={d.price_note}>демо-цена</span>}
-          {live && <span className="segment__real" title={d.price_note}>цена Островка</span>}
           <b>{rub(item.price_rub)}</b>
         </div>
       </div>

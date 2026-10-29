@@ -26,7 +26,7 @@ def dispatch(method, params):
 def source_names(data):
     found = set()
     if isinstance(data, dict):
-        if data.get("source") in {"osm", "synthetic", "aviasales", "aviasales_calendar", "ostrovok"}:
+        if data.get("source") in {"osm", "synthetic", "aviasales"}:
             found.add(data["source"])
         for value in data.values():
             found.update(source_names(value))

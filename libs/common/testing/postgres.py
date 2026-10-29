@@ -16,10 +16,8 @@ def databases():
 def database_connections(databases, monkeypatch):
     from app import store as gateway
     from memory_service import inbox
-    from travel_mcp import offer_store, flights, aviasales_live, ostrovok_live
+    from travel_mcp import offer_store, flights
     flights.reset_cache()
-    aviasales_live.reset_cache()
-    ostrovok_live.reset_cache()
     with databases['gateway'].connect() as gateway_conn, databases['parsing'].connect() as parsing_conn, databases['memory'].connect() as memory_conn:
         gateway_tx, parsing_tx, memory_tx = gateway_conn.begin(), parsing_conn.begin(), memory_conn.begin()
         monkeypatch.setattr(gateway,'TEST_CONNECTION',gateway_conn)
@@ -28,11 +26,7 @@ def database_connections(databases, monkeypatch):
         try:
             yield {'gateway':gateway_conn,'parsing':parsing_conn,'memory':memory_conn}
         finally:
-            for future in list(ostrovok_live._pending.values()):
-                future.result(timeout=10)
             flights.reset_cache()
-            aviasales_live.reset_cache()
-            ostrovok_live.reset_cache()
             gateway_tx.rollback()
             parsing_tx.rollback()
             memory_tx.rollback()

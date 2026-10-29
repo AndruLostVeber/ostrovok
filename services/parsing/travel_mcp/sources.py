@@ -14,7 +14,7 @@ class Source:
     planned: bool = False
 
     def covers(self, dest, origin=None):
-        if self.planned or self.id in {'ostrovok','aviasales_calendar','partner'}:
+        if self.planned or self.id=='partner':
             return False
         if self.id=='travelpayouts':
             from travel_mcp import flights
@@ -24,7 +24,7 @@ class Source:
                 return True
             if origin is None:
                 return False
-            from travel_mcp.aviasales_live import airport
+            from travel_mcp.flights import airport
             return (airport(origin),airport(dest)) in offer_store.covered_routes(flights._store(_data_dir()))
         if self.id=='osm':
             from travel_mcp.providers import OsmDemoProvider
@@ -43,11 +43,9 @@ REGISTRY = (
     Source('osm','hotel'), Source('synthetic','hotel',fallback_of='*'),
     Source('synthetic','flight',fallback_of='*'), Source('synthetic','train',fallback_of='*'),
     Source('synthetic','transfer',fallback_of='*'), Source('seed','catalog'),
-    Source('ostrovok','hotel'), Source('aviasales_calendar','flight'), Source('partner','hotel',needs_token=True,planned=True),
+    Source('partner','hotel',needs_token=True,planned=True),
     Source('rzd','train',planned=True),Source('tutu','train',planned=True),
-    Source('yandex_travel','hotel',planned=True),Source('sutochno','hotel',planned=True),
-    Source('kiwitaxi','transfer',planned=True),Source('tripster','activity',planned=True),
-    Source('sputnik8','activity',planned=True),
+    Source('kiwitaxi','transfer',planned=True),
 )
 
 

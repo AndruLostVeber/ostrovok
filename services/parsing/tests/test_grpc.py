@@ -14,5 +14,5 @@ def test_parsing_grpc_catalog_and_registry():
                 result = await client.ListOrigins(pb.Query(schema_version=SCHEMA_VERSION), timeout=3)
                 assert any(o['id'] == 'MOW' for o in json.loads(result.data_json))
                 result = await client.SourceStats(pb.Query(schema_version=SCHEMA_VERSION), timeout=3)
-                assert next(s for s in json.loads(result.data_json)['sources'] if s['name'] == 'ostrovok')['live'] is False
+                assert next(s for s in json.loads(result.data_json)['sources'] if s['name'] == 'partner')['live'] is False
         asyncio.run(scenario())

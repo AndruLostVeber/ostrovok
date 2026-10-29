@@ -4,7 +4,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 from sqlalchemy import text
@@ -82,18 +82,8 @@ def migrate_flights(path, store):
             row.setdefault('link',None)
         offers.upsert(store,prices)
         for row in rows(old,'fetch_log'):
-            if row['period'].startswith('calendar:'):
-                period = row['period'].split(':',1)[1]
-                data = {item['depart_date']:item['price_rub'] for item in rows(old,'calendar_prices')
-                    if item['origin']==row['origin'] and item['destination']==row['destination'] and item['depart_date'].startswith(period)}
-                offers.save_calendar(store,row['origin'],row['destination'],period,data,row['fetched_at'])
-            else:
+            if not row['period'].startswith('calendar:'):  # календарь Aviasales больше не используется
                 offers.log_fetch(store,row['origin'],row['destination'],row['period'],row['rows'],row['fetched_at'])
-        for row in rows(old,'hotel_regions'):
-            offers.save_region(store,row['destination'],{'id':row['region_id'],'slug':row['slug']} if row['region_id'] else None,
-                               datetime(1970,1,1,tzinfo=timezone.utc))
-        for row in rows(old,'hotel_offers'):
-            offers.save_offers(store,row['search_key'],json.loads(row['hotels']),row['fetched_at'])
     return {'flights':len(prices)}
 
 

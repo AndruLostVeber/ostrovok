@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import aviasales_live, flights, ostrovok_live, providers, offer_store, sources
+from travel_mcp import flights, providers, offer_store, sources
 
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parents[3] / "data"))
 BEACH_DEFAULTS = {"min_sea_c": 24.0, "min_air_c": 25.0}
@@ -126,7 +126,7 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
     air_job = None
     if origin and flights.live_enabled():
         # Prefetch — тот же план, что и интерактивный поиск, а не обход ranking/breaker.
-        air=aviasales_live.airport
+        air=flights.airport
         routes=[]
         for dest in destinations().values():
             for src,dst,journey_day in ((origin,dest,day),(dest,origin,day+timedelta(days=nights))):
@@ -139,15 +139,8 @@ def search_destinations(month: int, origin_id: str | None, trip_type: str = "any
             air_job.start()
     if air_job:
         air_job.join()
-    # отели Островка: на карточках — только то, что уже в кэше; показанные города дозапрашиваем в фоне
-    with ostrovok_live.without_waiting():
-        found = _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,
-                                   visa_free_only, nights, adults, children, limit, day, pets, pax, held_visas)
-    if os.getenv("HOTELS_SOURCE", "osm") != "synthetic":
-        dests = destinations()
-        ostrovok_live.prefetch(DATA_DIR, [(dests[i["destination_id"]], day.isoformat(), nights, adults, [7] * children)
-                                          for i in found["items"][:5]], budget_s=0)
-    return found
+    return _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,
+                              visa_free_only, nights, adults, children, limit, day, pets, pax, held_visas)
 
 
 def _rank_destinations(month, origin, origin_id, trip_type, min_sea_c, min_air_c, max_travel_hours,

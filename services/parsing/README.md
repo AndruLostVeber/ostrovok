@@ -7,7 +7,7 @@
 
 `offer_store.acquire` проверяет успешный snapshot, вызывает источник при истечении TTL,
 очищает строки общим L1 и в **одной транзакции** сохраняет `source_fetch` и `offer`.
-`HotelProvider.search` и `ostrovok_live.search` возвращают ключ. Выдача читается
+`HotelProvider.search` возвращает ключ. Выдача читается
 через `offer_store.read(kind, key)`. Transport хранит нормализованные сегменты отдельно
 от исходного импорта Travelpayouts. Transfers и статические gRPC-ответы также проходят через PostgreSQL.
 Ни один gRPC-метод поиска не возвращает переменную с сырым ответом HTTP.
@@ -27,10 +27,10 @@ PII и ссылки очищаются; изменения помечаются 
 
 `sources.registry()` содержит id/kind/covers/needs_token/live/fallback_of/planned.
 Разрешены Travelpayouts (токен + `TRAVELPAYOUTS_LIVE=on`), локальный OSM и synthetic.
-`ostrovok` и `aviasales_calendar` выключены в реестре и коде: env on не открывает
-недокументированные endpoints. Старые парсеры сохранены для воспроизводимых unit-тестов
-с подменой permission gate и HTTP, а не для сбора сайта.
-РЖД, Tutu, Yandex Travel, Sutochno, Kiwitaxi, Tripster и Sputnik8 отмечены planned/live=false.
+Парсеры выдачи Островка и недокументированного календаря Aviasales удалены вместе с таблицами
+`price_calendar` и `hotel_region`. Yandex Travel, Суточно, Tripster и Sputnik8 убраны из реестра
+как бесполезные для текущего сценария (см. [docs/reports/SOURCES.md](../../docs/reports/SOURCES.md)).
+Партнёрский API Островка, РЖД, Tutu и Kiwitaxi отмечены planned/live=false.
 
 План — лучшие `SOURCES_TOP_N=2` первичных источника и synthetic последним.
 Первый непустой успешный источник завершает поиск. Явный `FLIGHTS_SOURCE=aviasales`
@@ -75,8 +75,7 @@ fixture первичного источника; он не доказывает 
 ## Повторы и дедлайны
 
 HTTP проходит через `network.read` и `common.retry.retry`, без внешнего повторения
-того же fetch. Travelpayouts — 3×2 с в бюджете 7.5 с; выключенный Ostrovok — 3×4 с
-в общем бюджете 13.5 с, включая поиск региона; выключенный календарь — 2×2.5 с в 5.5 с.
+того же fetch. Travelpayouts — 3×2 с в бюджете 7.5 с.
 Паузы .5/1 с берёт общий helper (с jitter), жёсткий monotonic deadline сокращает
 последний timeout. HTTP 400 не повторяется, 429/5xx и временные сетевые сбои повторяются.
 Число реальных urlopen-попыток записывается в `source_fetch.attempts`.
