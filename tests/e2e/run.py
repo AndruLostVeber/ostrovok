@@ -96,6 +96,20 @@ class Compose:
     def sql(self, query):
         return self.run('exec', '-T', 'postgres', 'psql', '-U', 'odin', '-d', 'odin', '-At', '-c', query)
 
+    def wait_healthy(self, service, timeout=90):
+        container = self.container(service)
+        deadline = time.monotonic()+timeout
+        while time.monotonic() < deadline:
+            raw = subprocess.check_output(['docker', 'inspect', '--format', '{{json .State}}', container],
+                text=True, timeout=10)
+            state = json.loads(raw)
+            if not state.get('Running'):
+                raise RuntimeError(service+' stopped before becoming healthy')
+            if state.get('Health', {}).get('Status') == 'healthy':
+                return
+            time.sleep(.25)
+        raise TimeoutError(service+' did not become healthy')
+
     @contextmanager
     def stopped(self, service):
         assert service in {'llm', 'redis', 'memory', 'guards', 'agent'}
@@ -103,7 +117,9 @@ class Compose:
             self.run('stop', '-t', '2', service)
             yield
         finally:
-            self.run('start', '--wait', '--wait-timeout', '90', service)
+            # Compose v2 supports plain start; start --wait is version-dependent.
+            self.run('start', service)
+            self.wait_healthy(service)
 
 
 def profile(browser):
