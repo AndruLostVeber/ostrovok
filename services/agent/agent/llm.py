@@ -62,3 +62,22 @@ async def complete(messages, *, task="parse", json_schema="", max_tokens=2000, p
     _completion.set({"model": result.model or None, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out,
                      "cached": result.cached, "attempts": result.attempts})
     return result.text
+
+
+async def act(messages, tools, *, max_tokens=1500, prompt_version="hybrid-v1"):
+    """Шаг гибридного агента (agent/hybrid.py): модель выбирает инструмент. messages — dict с role, content
+    и, для реплик модели, tool_calls; для ответов инструментов — tool_call_id. Возвращает (текст, вызовы)."""
+    reset_metadata()
+    if messages and messages[0]["role"] == "system":
+        messages = [{**messages[0], "content": with_user_name([("system", messages[0]["content"])])[0][1]}, *messages[1:]]
+    async with channel(os.getenv("LLM_ADDR", "llm:50053"), retries=False) as connection:
+        result = await rpc.LlmStub(connection).Complete(pb.CompleteRequest(task="act",
+            messages=[pb.ChatMessage(role=m["role"], content=m.get("content") or "",
+                                     tool_calls_json=json.dumps(m["tool_calls"], ensure_ascii=False) if m.get("tool_calls") else "",
+                                     tool_call_id=m.get("tool_call_id") or "") for m in messages],
+            tools_json=json.dumps(tools, ensure_ascii=False), max_tokens=max_tokens, prompt_version=prompt_version,
+            temperature=0.0, session_id=session_id.get(), user_id=user_id.get(), schema_version=SCHEMA_VERSION),
+            timeout=timeout(20), metadata=metadata())
+    _completion.set({"model": result.model or None, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out,
+                     "cached": result.cached, "attempts": result.attempts})
+    return result.text, json.loads(result.tool_calls_json or "[]")

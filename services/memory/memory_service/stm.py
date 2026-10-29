@@ -1,6 +1,8 @@
 """Redis STM: атомарная дедупликация и вытеснение, асинхронный compact с generation fence."""
 import json
 import os
+import socket
+import threading
 import uuid
 import redis
 
@@ -47,10 +49,36 @@ return redis.call('LLEN',KEYS[4])
 _RELEASE = "if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0"
 
 
+class _Connection(redis.Connection):
+    """DNS в пределах socket_connect_timeout. getaddrinfo не подчиняется таймаутам сокета: если имя Redis
+    не резолвится (в Docker — остановленный или чужой контейнер), redis-py ждёт резолвер ~8 с, и вызов
+    из to_thread держит ход памяти дольше gRPC-дедлайна вместо быстрого stale."""
+
+    def _connect(self):
+        result = {}
+
+        def lookup():
+            try:
+                socket.getaddrinfo(self.host, self.port, self.socket_type, socket.SOCK_STREAM)
+            except OSError as exc:
+                result['error'] = exc
+
+        worker = threading.Thread(target=lookup, daemon=True)
+        worker.start()
+        worker.join(self.socket_connect_timeout)
+        if worker.is_alive():
+            raise socket.timeout('DNS Redis не ответил')  # connect() превратит в redis TimeoutError
+        if 'error' in result:
+            raise result['error']  # OSError → redis ConnectionError
+        return super()._connect()
+
+
 class STM:
     def __init__(self, url=None, prefix=None):
-        self.client = redis.Redis.from_url(url or os.getenv('REDIS_URL', 'redis://redis:6379/0'),
-            decode_responses=True, socket_timeout=.25, socket_connect_timeout=.25, retry_on_timeout=False)
+        url = url or os.getenv('REDIS_URL', 'redis://redis:6379/0')
+        tcp = {'connection_class': _Connection} if url.startswith('redis://') else {}  # rediss:// и unix — как было
+        self.client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=.25, socket_connect_timeout=.25,
+            retry_on_timeout=False, **tcp)
         self.prefix = os.getenv('MEMORY_REDIS_PREFIX', '') if prefix is None else prefix
 
     def keys(self, sid):

@@ -3,10 +3,13 @@ from common.generated import memory_pb2 as pb, memory_pb2_grpc as rpc
 from common.grpc import channel
 from common.testing.stubs import running_service
 from memory_service.server import Service
+from memory_service.stm import STM
 
 
 def test_memory_grpc_stale_context():
-    with running_service(rpc.add_MemoryServicer_to_server, Service()) as target:
+    # Недоступный Redis задан адресом, а не именем: резолвер Docker отвечает на несуществующее имя
+    # по 8 с, это дольше таймаута вызова, и тест зависел бы от DNS машины, а не от памяти.
+    with running_service(rpc.add_MemoryServicer_to_server, Service(stm=STM('redis://127.0.0.1:1/0'))) as target:
         async def scenario():
             async with channel(target) as connection:
                 client = rpc.MemoryStub(connection)
@@ -36,3 +39,26 @@ def test_memory_grpc_functional_profile_context_and_forget(stm):
             asyncio.run(scenario())
     finally:
         asyncio.run(service.close())
+
+
+def test_unresolvable_redis_is_stale_fast(monkeypatch):
+    # Как резолвер Docker на несуществующем имени: отвечает ошибкой через 8 с
+    import socket
+    import threading
+    import time
+    from memory_service import stm as stm_module
+    release = threading.Event()
+
+    def hanging(*args, **kwargs):
+        release.wait(8)
+        raise socket.gaierror(-3, 'Temporary failure in name resolution')
+
+    monkeypatch.setattr(stm_module.socket, 'getaddrinfo', hanging)
+    started = time.monotonic()
+    with running_service(rpc.add_MemoryServicer_to_server, Service(stm=STM('redis://redis-missing:6379/0'))) as target:
+        async def scenario():
+            async with channel(target) as connection:
+                assert (await rpc.MemoryStub(connection).Context(pb.ContextRequest(session_id='s'), timeout=3)).stale
+        asyncio.run(scenario())
+    release.set()
+    assert time.monotonic() - started < 3

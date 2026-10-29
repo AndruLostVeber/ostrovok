@@ -8,6 +8,7 @@ service Memory {
   rpc SimilarTrips(SimilarRequest) returns (SimilarResponse);
   rpc Forget(UserRequest) returns (Ack);
   rpc Reset(ContextRequest) returns (Ack);
+  rpc Merge(MergeRequest) returns (Ack);
 }
 message Ack { bool ok = 1; }
 message AppendRequest {
@@ -25,3 +26,4 @@ message RememberRequest {
 }
 message SimilarRequest { string user_id = 1; string brief_json = 2; int32 k = 3; string schema_version = 4; }
 message SimilarResponse { string trips_json = 1; string schema_version = 2; }
+message MergeRequest { string from_user_id = 1; string to_user_id = 2; }

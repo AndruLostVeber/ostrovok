@@ -63,7 +63,8 @@ class MemoryStub(Scripted):
     def __init__(self, **responses):
         super().__init__(Context=memory_pb2.ContextResponse(stale=True), Profile=memory_pb2.ProfileResponse(profile_json="{}"),
             Append=memory_pb2.Ack(ok=True), Remember=memory_pb2.Ack(ok=True), Forget=memory_pb2.Ack(ok=True),
-            Reset=memory_pb2.Ack(ok=True), SimilarTrips=memory_pb2.SimilarResponse(trips_json="[]"))
+            Reset=memory_pb2.Ack(ok=True), SimilarTrips=memory_pb2.SimilarResponse(trips_json="[]"),
+            Merge=memory_pb2.Ack(ok=True))
         self.responses.update(responses)
 
 

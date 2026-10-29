@@ -17,6 +17,12 @@ from travel_mcp.grpc_server import Service
 DAY='2027-07-10'
 
 
+@pytest.fixture(autouse=True)
+def offline_dns(monkeypatch):
+    # example.test не резолвится; сеть здесь подменена целиком, DNS проверяется в test_network.py
+    monkeypatch.setattr(network,'_resolve',lambda request,timeout:None)
+
+
 def hotel(name='Городской отель'):
     return {'hotel_id':'city_hotel','name':name,'rates':[{'rate_id':'rate_city','total_rub':5400}],
         'adults_only':False,'pets_allowed':True,'source':'synthetic',

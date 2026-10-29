@@ -1,0 +1,44 @@
+[
+  {
+    "track": "llm",
+    "checkpoint": "13a0e0f7fab26b967d7032e2750270b080ea5f73",
+    "track_head": "e3383b2fd9e79802861eaf56b70e3d2023af047f",
+    "tests_passed": 394,
+    "rest_mcp_mock_order": "ok"
+  },
+  {
+    "track": "parsing",
+    "checkpoint": "58cb06d0d5b27272c2ef3aea025926e8a499fb05",
+    "track_head": "8c4f5830a87e43cb3e822012c2fda0b93dabef13",
+    "tests_passed": 415,
+    "rest_mcp_mock_order": "ok"
+  },
+  {
+    "track": "guards",
+    "checkpoint": "677e763adcaba1f519270fbb2ff2fe15ade32bb1",
+    "track_head": "da16720a2141fc90cf3b974f8bf8bf5bae171965",
+    "tests_passed": 439,
+    "rest_mcp_mock_order": "ok"
+  },
+  {
+    "track": "memory",
+    "checkpoint": "02af987bd9da30fd1308c6abb6d93f63e407459e",
+    "track_head": "ad1251c59659866b746bada862c11b1a96fdd68c",
+    "tests_passed": 461,
+    "rest_mcp_mock_order": "ok"
+  },
+  {
+    "track": "agent",
+    "checkpoint": "6ec92f331f15310109b52f2b863a680f82e0730e",
+    "track_head": "8c0a24d45255a17287a4b035564e4b46694032bc",
+    "tests_passed": 518,
+    "rest_mcp_mock_order": "ok"
+  },
+  {
+    "track": "gateway",
+    "checkpoint": "e66c8e47423c2241fd1bc2c5268b0a3b34799b77",
+    "track_head": "9fb80eea72232eb1f3413240c53df1a4b99dad60",
+    "tests_passed": 534,
+    "rest_mcp_mock_order": "ok"
+  }
+]

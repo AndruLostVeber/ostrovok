@@ -92,6 +92,18 @@ class Repository:
         if uid:
             c.execute(text('INSERT INTO memory.users(id) VALUES(:uid) ON CONFLICT(id) DO UPDATE SET last_seen_at=now()'), {'uid': uid})
 
+    @staticmethod
+    def _resolve(c, uid, fence=None):
+        # Аноним, слитый с аккаунтом, больше не создаёт своих строк: поздние события outbox
+        # идут к аккаунту. Блокировка старого id берётся до чтения алиаса, Merge держит её же.
+        if not uid:
+            return uid
+        lock(c, 'user:'+uid, fence)
+        target = c.execute(text('SELECT to_id FROM memory.user_aliases WHERE from_id=:uid'), {'uid': uid}).scalar_one_or_none()
+        if target:
+            lock(c, 'user:'+target, fence)
+        return target or uid
+
     @classmethod
     def _session(cls, c, sid, uid):
         cls._user(c, uid)
@@ -111,10 +123,10 @@ class Repository:
              'uid': payload.get('user_id') or None, 'generation': generation}).scalar_one_or_none() is not None
 
     def append(self, payload, fence=None):
-        sid, uid = payload['session_id'], payload.get('user_id') or ''
+        sid = payload['session_id']
         with self.transaction(fence) as c:
-            if uid:
-                lock(c, 'user:'+uid, fence)
+            uid = self._resolve(c, payload.get('user_id') or '', fence)
+            payload = {**payload, 'user_id': uid}
             lock(c, 'event:'+payload['message_id'], fence)
             if c.execute(text('SELECT 1 FROM memory.inbox WHERE event_id=:id'), {'id': payload['message_id']}).first():
                 return False
@@ -175,10 +187,11 @@ class Repository:
                 ON CONFLICT(user_id) DO UPDATE SET data=memory.profiles.data || EXCLUDED.data,updated_at=now()"""), {'uid': uid, 'data': encoded(derived)})
 
     def remember(self, payload, fence=None):
-        uid, sid = payload.get('user_id'), payload.get('session_id')
+        sid = payload.get('session_id')
         with self.transaction(fence) as c:
+            uid = self._resolve(c, payload.get('user_id'), fence)
             if uid:
-                lock(c, 'user:'+uid, fence)
+                payload = {**payload, 'user_id': uid}
             lock(c, 'event:'+payload['event_id'], fence)
             if sid:
                 lock(c, 'session:'+sid, fence)
@@ -295,6 +308,41 @@ class Repository:
             stm.forget(sessions)  # При недоступном Redis откатываем PG и не подтверждаем полное удаление.
             c.execute(text("DELETE FROM memory.inbox WHERE user_id=:uid OR payload->>'user_id'=:uid OR session_id IN (SELECT session_id FROM memory.stm_sessions WHERE user_id=:uid)"), {'uid': uid})
             c.execute(text('DELETE FROM memory.users WHERE id=:uid'), {'uid': uid})
+
+    def merge(self, src, dst, fence=None):
+        """Переносит LTM анонима в аккаунт. Повтор после успеха ничего не меняет."""
+        if not src or not dst or src == dst:
+            raise ValueError('merge_users')
+        with self.transaction(fence) as c:
+            # Порядок блокировок совпадает с _resolve: сначала старый id, затем аккаунт.
+            lock(c, 'user:'+src, fence)
+            lock(c, 'user:'+dst, fence)
+            if fence is not None:
+                fence.check()
+            done = c.execute(text('SELECT to_id FROM memory.user_aliases WHERE from_id=:src'), {'src': src}).scalar_one_or_none()
+            if done is not None:
+                if done != dst:
+                    raise ValueError('merge_conflict')
+                return
+            self._user(c, dst)
+            if c.execute(text('SELECT 1 FROM memory.users WHERE id=:src'), {'src': src}).first():
+                params = {'src': src, 'dst': dst}
+                c.execute(text('UPDATE memory.preference_events SET user_id=:dst WHERE user_id=:src'), params)
+                c.execute(text('UPDATE memory.trips SET user_id=:dst WHERE user_id=:src'), params)
+                c.execute(text('UPDATE memory.stm_sessions SET user_id=:dst WHERE user_id=:src'), params)
+                c.execute(text("""UPDATE memory.inbox SET user_id=:dst,
+                    payload=CASE WHEN payload ? 'user_id' THEN jsonb_set(payload,'{user_id}',to_jsonb(CAST(:dst AS text))) ELSE payload END
+                    WHERE user_id=:src OR payload->>'user_id'=:src"""), params)
+                profiles = dict(c.execute(text('SELECT user_id,data FROM memory.profiles WHERE user_id IN (:src,:dst)'), params).all())
+                if profiles:
+                    events = [(r.kind, r.payload) for r in c.execute(text('SELECT kind,payload FROM memory.preference_events WHERE user_id=:dst ORDER BY at,id'), params)]
+                    # Пересчёт по общей истории: два отказа от страны в анонимной и в аккаунтной сессии — уже устойчивый отказ.
+                    data = {**profiles.get(src, {}), **profiles.get(dst, {}), **profile_from_events(events)}
+                    c.execute(text("""INSERT INTO memory.profiles(user_id,data) VALUES(:dst,CAST(:data AS jsonb))
+                        ON CONFLICT(user_id) DO UPDATE SET data=EXCLUDED.data,updated_at=now()"""), {'dst': dst, 'data': encoded(data)})
+                c.execute(text('UPDATE memory.user_aliases SET to_id=:dst WHERE to_id=:src'), params)
+                c.execute(text('DELETE FROM memory.users WHERE id=:src'), params)
+            c.execute(text('INSERT INTO memory.user_aliases(from_id,to_id) VALUES(:src,:dst)'), {'src': src, 'dst': dst})
 
     def close(self):
         self.engine.dispose()

@@ -115,8 +115,9 @@ def is_temporary(exc):
     return temporary(exc) or status == 429 or isinstance(status, int) and status >= 500
 
 
-async def complete(messages, *, max_tokens=0, model=None, temperature=0, deadline=None, budget=None):
-    """Повторы только здесь. Синхронный SDK после отмены продолжает владеть слотом."""
+async def complete(messages, *, max_tokens=0, model=None, temperature=0, deadline=None, budget=None, tools=None):
+    """Повторы только здесь. Синхронный SDK после отмены продолжает владеть слотом.
+    С tools (задача act) возвращает целую реплику модели: текст и вызовы инструментов."""
     usage.set({"tokens_in": 0, "tokens_out": 0, "attempts": 0})
     totals = {"tokens_in": 0, "tokens_out": 0, "attempts": 0}
     end = deadline if deadline is not None else time.monotonic() + float(os.getenv("LLM_REQUEST_TIMEOUT_S", "40"))
@@ -134,6 +135,8 @@ async def complete(messages, *, max_tokens=0, model=None, temperature=0, deadlin
             if budget:
                 reservation = await budget.reserve(messages, max_tokens)
             instance = _configured_model(model or model_name(), temperature)
+            if tools:
+                instance = instance.bind_tools(tools)
             if max_tokens:
                 instance = instance.bind(max_tokens=max_tokens)
             totals["attempts"] += 1
@@ -159,7 +162,7 @@ async def complete(messages, *, max_tokens=0, model=None, temperature=0, deadlin
                 await budget.settle(reservation, counted_in + counted_out)
             settled = True
             usage.set(dict(totals))
-            return reply.content
+            return reply if tools else reply.content
         except Exception as exc:
             if is_temporary(exc) and not isinstance(exc, TimeoutError):
                 raise TemporaryProviderError("временная ошибка провайдера") from None

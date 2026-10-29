@@ -41,19 +41,26 @@ export function whoLabel(trip: TripState): string {
 
 export const budgetLabel = (trip: TripState) => (trip.brief.budget_rub ? `до ${rub(trip.brief.budget_rub)}` : null);
 
-/** Первая реплика пользователя — название поездки в меню, как у чатов ChatGPT. */
-export function tripTitle(messages: ChatMessage[]): string {
-  const first = messages.find((m) => m.role === "user");
-  if (!first) return "";
-  const { body, files } = splitMessage(first.text);
+/** Текст первой реплики — название поездки в меню, как у чатов ChatGPT. */
+export function titleFromText(raw: string): string {
+  const { body, files } = splitMessage(raw);
   const text = (body || files[0]?.name || "").replace(/\s+/g, " ");
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
 }
 
-export function tripSubtitle(trip?: TripState): string | undefined {
-  if (!trip) return undefined;
-  const city = chosenDestination(trip)?.city ?? trip.brief.wanted_destination ?? trip.brief.destination_scope;
-  const when = trip.brief.month ? MONTHS[trip.brief.month].toLowerCase() : null;
+export function tripTitle(messages: ChatMessage[]): string {
+  const first = messages.find((m) => m.role === "user");
+  return first ? titleFromText(first.text) : "";
+}
+
+/** «Сочи · июль» — общая подпись для локальной поездки и строки из GET /api/sessions. */
+export function subtitleFrom(city: string | null | undefined, month: number | null | undefined): string | undefined {
+  const when = month ? MONTHS[month].toLowerCase() : null;
   const parts = [city ? city[0].toUpperCase() + city.slice(1) : null, when].filter(Boolean);
   return parts.length ? parts.join(" · ") : undefined;
+}
+
+export function tripSubtitle(trip?: TripState): string | undefined {
+  if (!trip) return undefined;
+  return subtitleFrom(chosenDestination(trip)?.city ?? trip.brief.wanted_destination ?? trip.brief.destination_scope, trip.brief.month);
 }

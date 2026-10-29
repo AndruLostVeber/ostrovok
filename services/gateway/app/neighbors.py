@@ -60,6 +60,20 @@ async def forget(uid):
             raise RuntimeError('память не подтвердила удаление')
 
 
+async def merge(src,dst):
+    async with channel(os.getenv('MEMORY_ADDR','memory:50054'),retries=False) as c:
+        reply = await mr.MemoryStub(c).Merge(mp.MergeRequest(from_user_id=src,to_user_id=dst),timeout=timeout(3),metadata=metadata())
+        if not reply.ok:
+            raise RuntimeError('память не подтвердила перенос')
+
+
+async def profile(uid):
+    async with asyncio.timeout(min(.5,timeout())):
+        async with channel(os.getenv('MEMORY_ADDR','memory:50054'),retries=False) as c:
+            reply = await mr.MemoryStub(c).Profile(mp.UserRequest(user_id=uid),timeout=timeout(.5),metadata=metadata())
+            return clean_tree(json.loads(reply.profile_json or '{}'))
+
+
 async def deliver(row):
     async with channel(os.getenv('MEMORY_ADDR','memory:50054'),retries=False) as c:
         stub = mr.MemoryStub(c)

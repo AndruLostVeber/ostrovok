@@ -74,6 +74,15 @@ export interface Order {
 }
 export interface Meta { agent_mode: "live" | "mock"; llm_mode: "gigachat" | "openai" | "none"; data_notice: string }
 
+// Долгосрочный профиль из Memory: появляется после первой оформленной или закрытой поездки.
+export interface Profile {
+  origin_city?: string; adults?: number; children_ages?: number[]; pets?: boolean;
+  budget_level?: "low" | "mid" | "high"; visas?: string[]; interests?: string[]; disliked_countries?: string[];
+}
+/** Поездка из GET /api/sessions: меню на любом устройстве аккаунта. */
+export interface TripListItem { session_id: string; first_message: string; updated_at: string; city: string | null; month: number | null; stage: string }
+export interface Me { registered: boolean; email: string | null; profile: Profile | null; merged_sessions?: number }
+
 export type Action =
   | { type: "answer_question"; question_id: string; option_ids?: string[]; free_text?: string }
   | { type: "skip_question"; question_id: string }

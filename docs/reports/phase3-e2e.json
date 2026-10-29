@@ -1,0 +1,65 @@
+{
+  "project": "odin-phase2",
+  "cases": [
+    {
+      "name": "rest_profile_forget",
+      "ok": true,
+      "seconds": 9.475
+    },
+    {
+      "name": "sse_and_refusal",
+      "ok": true,
+      "seconds": 0.512
+    },
+    {
+      "name": "optional_cards_and_family",
+      "ok": true,
+      "seconds": 1.025
+    },
+    {
+      "name": "actual_transport_and_nights",
+      "ok": true,
+      "seconds": 11.227
+    },
+    {
+      "name": "concurrent_turns",
+      "ok": true,
+      "seconds": 0.568
+    },
+    {
+      "name": "mcp",
+      "ok": true,
+      "seconds": 9.146
+    },
+    {
+      "name": "external_source_cache",
+      "ok": true,
+      "seconds": 19.237
+    },
+    {
+      "name": "llm_down",
+      "ok": true,
+      "seconds": 7.945
+    },
+    {
+      "name": "redis_down",
+      "ok": true,
+      "seconds": 5.876
+    },
+    {
+      "name": "memory_down",
+      "ok": true,
+      "seconds": 17.811
+    },
+    {
+      "name": "guards_down",
+      "ok": true,
+      "seconds": 8.037
+    },
+    {
+      "name": "agent_down",
+      "ok": true,
+      "seconds": 9.366
+    }
+  ]
+}

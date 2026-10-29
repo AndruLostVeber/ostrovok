@@ -13,7 +13,8 @@ from llm_service import provider
 from llm_service.strict_json import loads as strict_loads
 from llm_service.runtime import Runtime, RequestBudget, QuotaExceeded, positive
 
-TASKS = {"parse", "explain", "answer", "compact", "critic", "guard"}
+TASKS = {"parse", "explain", "answer", "compact", "critic", "guard", "act"}
+MAX_TOOLS = 24
 DETERMINISTIC = {"parse", "compact", "guard"}
 
 
@@ -65,9 +66,12 @@ def validate_request(request):
         raise ValueError("неизвестная задача или версия схемы")
     if not request.messages or len(request.messages) > 100:
         raise ValueError("неверное число сообщений")
-    if any(m.role not in {"system", "human", "user", "assistant", "ai"} for m in request.messages):
+    if any(m.role not in {"system", "human", "user", "assistant", "ai", "tool"} for m in request.messages):
         raise ValueError("неизвестная роль сообщения")
-    size = sum(len(m.content.encode("utf-8")) for m in request.messages) + len(request.json_schema.encode("utf-8"))
+    if (request.task == "act") != bool(request.tools_json):
+        raise ValueError("инструменты передаются только в задаче act")
+    size = sum(len(m.content.encode("utf-8")) + len(m.tool_calls_json.encode("utf-8")) for m in request.messages) \
+        + len(request.json_schema.encode("utf-8")) + len(request.tools_json.encode("utf-8"))
     if size > positive("LLM_MAX_INPUT_BYTES", 65536):
         raise ValueError("слишком большой запрос")
     if not math.isfinite(request.temperature) or not 0 <= request.temperature <= 2:
@@ -76,7 +80,40 @@ def validate_request(request):
         raise ValueError("неверный предел выходных токенов")
     if request.max_tokens > positive("LLM_MAX_TOKENS", 4096):
         raise QuotaExceeded("превышен предел выходных токенов")
+    if request.tools_json:
+        tools_check(request.tools_json)
     return validator(request.json_schema)
+
+
+def tools_check(raw):
+    """Описания инструментов: имя, описание и JSON-схема аргументов — ничего исполняемого."""
+    tools = strict_loads(raw)
+    if not isinstance(tools, list) or not 0 < len(tools) <= MAX_TOOLS:
+        raise ValueError("неверный список инструментов")
+    for tool in tools:
+        fn = tool.get("function") if isinstance(tool, dict) else None
+        if tool.get("type") != "function" or not isinstance(fn, dict) or not str(fn.get("name", "")).isidentifier():
+            raise ValueError("неверное описание инструмента")
+        Draft202012Validator.check_schema(fn.get("parameters") or {"type": "object"})
+    return tools
+
+
+def act_messages(request):
+    """Реплики шага агента: вызовы инструментов модели и ответы инструментов — отдельными сообщениями."""
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+    out = []
+    for m in request.messages:
+        if m.role == "system":
+            out.append(SystemMessage(m.content))
+        elif m.role in ("human", "user"):
+            out.append(HumanMessage(m.content))
+        elif m.role in ("ai", "assistant"):
+            calls = strict_loads(m.tool_calls_json) if m.tool_calls_json else []
+            out.append(AIMessage(m.content, tool_calls=[{"id": c["id"], "name": c["name"], "args": c["args"]}
+                                                        for c in calls]))
+        else:
+            out.append(ToolMessage(m.content, tool_call_id=m.tool_call_id))
+    return out
 
 
 class Service(rpc.LlmServicer):
@@ -111,7 +148,26 @@ class Service(rpc.LlmServicer):
             # Ни текст SDK-ошибок, ни сообщения пользователя не выходят в логи/Status.
             await context.abort(grpc.StatusCode.UNAVAILABLE, "LLM временно недоступен")
 
+    async def act(self, request, end):
+        """Шаг свободного агента: один вызов, без кэша и каскада — модель сама выбирает инструмент."""
+        primary, _, _ = models(request.task)
+        budget = RequestBudget(self.runtime, request.session_id, request.user_id)
+        try:
+            reply = await provider.complete(act_messages(request), model=primary, temperature=request.temperature,
+                                            max_tokens=request.max_tokens or 1500, deadline=end, budget=budget,
+                                            tools=strict_loads(request.tools_json))
+        finally:
+            usage = provider.usage.get()
+        calls = [{"id": c.get("id") or f"call_{n}", "name": c["name"], "args": c.get("args") or {}}
+                 for n, c in enumerate(reply.tool_calls or [])]
+        text = reply.content if isinstance(reply.content, str) else ""
+        return pb.Completion(text=text, model=primary, cached=False, tokens_in=usage.get("tokens_in", 0),
+                             tokens_out=usage.get("tokens_out", 0), attempts=usage.get("attempts", 0),
+                             tool_calls_json=json.dumps(calls, ensure_ascii=False), schema_version=SCHEMA_VERSION)
+
     async def run(self, request, check, end):
+        if request.task == "act":
+            return await self.act(request, end)
         primary, strong, checker = models(request.task)
         enabled_check = os.getenv("LLM_CHECK", "off").lower() == "on"
         cascade = request.task in {"parse", "explain"} and strong != primary
@@ -158,7 +214,10 @@ class Service(rpc.LlmServicer):
             raise InvalidCompletion()
 
         if request.json_schema:
-            messages = [("system", "Верни только JSON по схеме: " + request.json_schema)] + messages
+            # GigaChat принимает только одно system-сообщение и только первым: второе — 400 Bad Request
+            note = "Верни только JSON по схеме: " + request.json_schema
+            messages = ([("system", messages[0][1] + "\n\n" + note)] + messages[1:] if messages[0][0] == "system"
+                        else [("system", note)] + messages)
         text = await invoke(primary, messages)
         final_model = primary
         valid = schema_ok(text, check)

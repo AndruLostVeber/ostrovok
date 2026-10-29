@@ -11,8 +11,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import exists,select, insert, update, delete, text,func,create_engine
 from sqlalchemy.pool import NullPool
 from sqlalchemy.dialects.postgresql import insert as upsert
+from sqlalchemy.exc import IntegrityError
 from common.db import engine
 from app import models as m
+from app.identity import TOKEN_DAYS,new_token,token_hash
 
 TEST_CONNECTION = None
 _test_lock = threading.RLock()
@@ -131,6 +133,92 @@ class Store:
             c.execute(delete(m.outbox).where((m.outbox.c.payload['user_id'].astext==uid) |
                 m.outbox.c.payload['session_id'].astext.in_(sids)))
             c.execute(delete(m.users).where(m.users.c.id==uid))
+
+    def anonymous_exists(self,uid):
+        # id аккаунта не принимается из cookie: аккаунт открывается только токеном входа.
+        with self.transaction() as c:
+            return c.execute(select(m.users.c.id).where(m.users.c.id==uid,m.users.c.email.is_(None))).scalar_one_or_none() is not None
+
+    def user_by_token(self,token):
+        with self.transaction() as c:
+            return c.execute(select(m.auth_tokens.c.user_id).where(m.auth_tokens.c.token_hash==token_hash(token),
+                m.auth_tokens.c.expires_at>utc())).scalar_one_or_none()
+
+    def account_email(self,uid):
+        with self.transaction() as c:
+            return c.execute(select(m.users.c.email).where(m.users.c.id==uid)).scalar_one_or_none()
+
+    def account_by_email(self,email):
+        with self.transaction() as c:
+            row = c.execute(select(m.users.c.id,m.users.c.password_hash).where(m.users.c.email==email)).first()
+            return (row.id,row.password_hash) if row else None
+
+    def register(self,uid,email,password_hash):
+        try:
+            with self.transaction() as c:
+                if c.execute(select(m.users.c.id).where(m.users.c.email==email)).first():
+                    return False
+                return bool(c.execute(update(m.users).where(m.users.c.id==uid,m.users.c.email.is_(None))
+                    .values(email=email,password_hash=password_hash,registered_at=utc())).rowcount)
+        except IntegrityError:
+            return False  # Тот же email одновременно занял другой браузер.
+
+    def issue_token(self,uid):
+        token = new_token()
+        with self.transaction() as c:
+            c.execute(delete(m.auth_tokens).where(m.auth_tokens.c.user_id==uid,m.auth_tokens.c.expires_at<=utc()))
+            c.execute(insert(m.auth_tokens).values(token_hash=token_hash(token),user_id=uid,
+                expires_at=utc()+timedelta(days=TOKEN_DAYS)))
+        return token
+
+    def revoke_token(self,token):
+        with self.transaction() as c:
+            c.execute(delete(m.auth_tokens).where(m.auth_tokens.c.token_hash==token_hash(token)))
+
+    def login_blocked(self,email):
+        with self.transaction() as c:
+            c.execute(delete(m.auth_failures).where(m.auth_failures.c.created_at<utc()-timedelta(minutes=15)))
+            return c.execute(select(func.count()).select_from(m.auth_failures).where(m.auth_failures.c.email==email)).scalar_one()>=10
+
+    def login_failed(self,email):
+        with self.transaction() as c:
+            c.execute(insert(m.auth_failures).values(email=email))
+
+    def has_sessions(self,uid):
+        with self.transaction() as c:
+            return c.execute(select(m.sessions.c.id).where(m.sessions.c.user_id==uid).limit(1)).first() is not None
+
+    def list_sessions(self,uid,limit=30):
+        """Поездки пользователя для меню: только начатые, свежие сверху."""
+        first = (select(m.messages.c.text).where(m.messages.c.session_id==m.sessions.c.id,m.messages.c.role=='user')
+            .order_by(m.messages.c.seq).limit(1).scalar_subquery())
+        with self.transaction() as c:
+            rows = c.execute(select(m.sessions.c.id,m.trip_states.c.state,m.trip_states.c.updated_at,first.label('first'))
+                .join(m.trip_states,m.trip_states.c.session_id==m.sessions.c.id)
+                .where(m.sessions.c.user_id==uid,first.is_not(None))
+                .order_by(m.trip_states.c.updated_at.desc()).limit(limit)).mappings().all()
+        result = []
+        for row in rows:
+            brief = row['state'].get('brief') or {}
+            chosen = next((d for d in row['state'].get('destinations') or [] if d.get('destination_id')==brief.get('destination_id')),None)
+            result.append({'session_id':row['id'],'first_message':row['first'],'updated_at':row['updated_at'].isoformat(),
+                'city':(chosen or {}).get('city') or brief.get('wanted_destination') or brief.get('destination_scope'),
+                'month':brief.get('month'),'stage':row['state'].get('stage')})
+        return result
+
+    def merge_user(self,src,dst):
+        """Сессии, корзины и заказы анонима переходят к аккаунту; аноним удаляется."""
+        with self.transaction() as c:
+            moved = c.execute(update(m.sessions).where(m.sessions.c.user_id==src).values(user_id=dst)).rowcount
+            c.execute(text("""UPDATE gateway.outbox SET payload=jsonb_set(payload,'{user_id}',to_jsonb(CAST(:dst AS text)))
+                WHERE payload->>'user_id'=:src"""),{'src':src,'dst':dst})
+            c.execute(delete(m.users).where(m.users.c.id==src))
+        return moved
+
+    def outbox_owner(self,event_id):
+        with self.transaction() as c:
+            return c.execute(select(m.outbox.c.payload['user_id'].astext).where(m.outbox.c.id==event_id,
+                m.outbox.c.sent_at.is_(None))).scalar_one_or_none()
 
     def delivery_live(self,row):
         with self.transaction() as c:

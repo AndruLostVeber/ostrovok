@@ -1,15 +1,19 @@
-import { LogOut, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Brain, LogIn, LogOut, Trash2, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import type { Prefs, UpdatePrefs } from "../../hooks/usePrefs";
+import type { Me } from "../../types";
 
 export const initial = (name: string) => (name.trim()[0] ?? "П").toUpperCase();
 
-type Props = { prefs: Prefs; setPrefs: UpdatePrefs; busy: boolean; onForget: () => void; onClose: () => void };
+type Props = {
+  prefs: Prefs; setPrefs: UpdatePrefs; busy: boolean; me?: Me;
+  onAccount: () => void; onLogout: () => void; onForget: () => void; onClose: () => void;
+};
 
-/** Профиль: имя (его видит агент), «Забыть меня» и «Выйти», который заработает вместе с учётными записями. */
-export function ProfileMenu({ prefs, setPrefs, busy, onForget, onClose }: Props) {
+/** Профиль: имя (его видит агент), аккаунт с долгой памятью, «Забыть меня» и «Выйти». */
+export function ProfileMenu({ prefs, setPrefs, busy, me, onAccount, onLogout, onForget, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const [exitNote, setExitNote] = useState(false);
+  const registered = !!me?.registered;
 
   useEffect(() => {
     ref.current?.querySelector("input")?.focus();
@@ -36,17 +40,39 @@ export function ProfileMenu({ prefs, setPrefs, busy, onForget, onClose }: Props)
         </label>
 
         <section className="menu-group">
+          <h4>Аккаунт</h4>
+          {registered ? (
+            <>
+              <small className="hint">{me!.email}</small>
+              <button type="button" className="menu-item" onClick={onAccount}>
+                <Brain size={16} /> Что агент помнит
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="menu-item" onClick={onAccount}>
+                <LogIn size={16} /> Войти или создать аккаунт
+              </button>
+              <small className="hint">Без аккаунта агент помнит вас только в этом браузере</small>
+            </>
+          )}
+        </section>
+
+        <section className="menu-group">
           <button type="button" className="menu-item menu-item--danger" disabled={busy} onClick={() => {
-            if (!window.confirm("Удалить все ваши поездки, заказы и предпочтения?")) return;
+            const question = registered ? "Удалить аккаунт, все поездки, заказы и предпочтения?"
+              : "Удалить все ваши поездки, заказы и предпочтения?";
+            if (!window.confirm(question)) return;
             onForget();
             onClose();
           }}>
-            <Trash2 size={16} /> Забыть меня
+            <Trash2 size={16} /> {registered ? "Удалить аккаунт" : "Забыть меня"}
           </button>
-          <button type="button" className="menu-item" onClick={() => setExitNote(true)}>
-            <LogOut size={16} /> Выйти
-          </button>
-          {exitNote && <small className="hint" role="status">Учётных записей пока нет — выход появится вместе с ними</small>}
+          {registered && (
+            <button type="button" className="menu-item" disabled={busy} onClick={() => { onLogout(); onClose(); }}>
+              <LogOut size={16} /> Выйти
+            </button>
+          )}
         </section>
       </div>
     </>

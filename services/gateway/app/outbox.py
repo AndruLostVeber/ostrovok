@@ -14,6 +14,9 @@ async def drain_one(store):
     try:
         uid = row['payload'].get('user_id','')
         async with store.user_lock(uid):
+            owner = store.outbox_owner(row['id'])
+            if owner is not None and owner!=uid:
+                return True  # Вход перенёс событие к аккаунту: повтор придёт уже под его блокировкой.
             if not store.delivery_live(row):
                 store.ack_outbox(row['id'])
                 return True

@@ -1,7 +1,10 @@
 """Единственный слой повторов HTTP: бюджет источника и дедлайн gRPC-хода."""
 import contextvars
+import socket
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from common.retry import retry, temporary
@@ -39,6 +42,29 @@ def temporary_network(exc):
     return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, OSError))
 
 
+def _resolve(request, timeout):
+    """DNS с тем же таймаутом, что и попытка. getaddrinfo не подчиняется socket timeout: зависший резолвер
+    (в Docker — имя остановленного контейнера) держит urlopen ~8 с, и одна попытка съедает весь бюджет."""
+    url = urllib.parse.urlsplit(request.full_url if isinstance(request, urllib.request.Request) else request)
+    if not url.hostname or url.scheme in urllib.request.getproxies():
+        return  # через прокси адрес источника резолвит прокси
+    result = {}
+
+    def lookup():
+        try:
+            socket.getaddrinfo(url.hostname, url.port or (443 if url.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        except OSError as exc:
+            result["error"] = exc
+
+    worker = threading.Thread(target=lookup, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise TimeoutError("DNS источника не ответил")
+    if "error" in result:
+        raise urllib.error.URLError(result["error"])
+
+
 def read(request, *, timeout, attempts, budget):
     """Timeout включает чтение тела; число попыток относится к urlopen, без внешнего retry."""
     deadline = min(time.monotonic()+budget, _deadline.get() or float("inf"))
@@ -50,6 +76,10 @@ def read(request, *, timeout, attempts, budget):
         if metrics is not None:
             metrics["attempts"] += 1
         try:
+            _resolve(request, min(timeout, remaining))
+            remaining = deadline-time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("истёк дедлайн источника")
             with urllib.request.urlopen(request, timeout=min(timeout, remaining)) as response:
                 # socket timeout сам по себе сбрасывается каждым recv; дополнительно ограничиваем
                 # полное тело по monotonic и его размер, чтобы медленный поток не держал ход вечно.

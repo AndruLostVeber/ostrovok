@@ -9,10 +9,12 @@
 
 Внутренние инструменты parsing обслуживаются gRPC из `api/proto/parsing.proto`.
 MCP parsing на 8002 доступен только через профиль dev для диагностики. Вызовы поиска сохраняют прежние параметры.
-В gRPC Query уже есть `visas`, в Result — `sources_used` и `fetched_at`.
-Фильтрация по имеющимся визам и режиму транспорта — задачи функциональных треков.
-Пока `fetched_at` обозначает время формирования ответа, `live=False` — статическая пометка;
-SourceStats — заготовка без рейтинга. Эти поля не доказывают свежесть внешних цен.
+`SearchDestinations` принимает имеющиеся `visas` в Query и JSON: schengen/us/uk;
+подходящая имеющаяся виза даёт regime=held. `SearchTransport` возвращает flight/train;
+`transport_mode=any|flight|train` хранится в брифе и фильтрует/ранжирует пакеты в Agent.
+Все результаты прочитаны из parsing.offer; `sources_used` содержит source/live/stale/fetched_at/attempts,
+а Result.fetched_at — минимальное время использованных записей. Live не означает гарантию наличия.
+SourceStats возвращает семидневный рейтинг, число измерений и breaker; accuracy без подтверждения цены — unknown=0.5.
 
 ## Форматы инструментов каталога
 
@@ -37,7 +39,7 @@ FastMCP, транспорт streamable HTTP: `http://parsing-mcp:8002/mcp` вн�
 [{"id": "MOW", "name": "Москва", "tz": "Europe/Moscow"}]
 ```
 
-### `search_destinations(month, origin_id, trip_type="any", min_sea_c=null, min_air_c=null, max_travel_hours=null, visa_free_only=false, nights=7, adults=2, children=0, pets=false, date_out=null, limit=10)`
+### `search_destinations(month, origin_id, trip_type="any", min_sea_c=null, min_air_c=null, max_travel_hours=null, visa_free_only=false, nights=7, adults=2, children=0, pets=false, date_out=null, limit=10, visas=[])`
 `nights`, `adults`, `children`, `pets` и `date_out` нужны для ориентира цены `est_total_rub`: это реальный минимум на эти даты — самый дешёвый рейс туда (из тех, что не прибывают на день позже заезда) и обратно, самый дешёвый тариф подходящего отеля и трансферы. Без `date_out` берётся вторая суббота месяца. Если на даты нет отелей или рейсов — грубая оценка по справочнику.
 Направления, которые проходят жёсткие фильтры по климату выбранного месяца, дороге и визам. Отсеянные возвращаются отдельно с причиной: агент объясняет, почему чего-то нет.
 Для `trip_type="beach"` пороги по умолчанию: `min_sea_c=24`, `min_air_c=25`. Направление проходит, только если тёплые **и вода, и воздух**.
@@ -79,7 +81,7 @@ FastMCP, транспорт streamable HTTP: `http://parsing-mcp:8002/mcp` вн�
 ```
 У рейсов с пересадкой `via` — код города пересадки, `layover_min` — ожидание. Самый дешёвый рейс с пересадкой ждёт дольше всех.
 
-**Откуда рейс.** Если на маршрут и дату собраны настоящие цены (`data/flights/`, собирает `data/build_flights.py` из Travelpayouts), отдаются они: у сегмента `source: "aviasales"`, `carrier` — код авиакомпании, `found_at` — когда цена найдена. Признака багажа в кэше Travelpayouts нет, поэтому `baggage: false` и оно указано в `demo_fields`. Где данных нет — генератор, как и раньше, без поля `source`. Где рейсов из кэша нет, но календарь Aviasales знает минимальную цену на дату, у сегментов `source: "aviasales_calendar"`: самый дешёвый стоит ровно эту цену, остальные — оценка, пояснение в `price_note`; время и перевозчик — ориентир (`demo_fields`). У каждого рейса есть `booking_url` — ссылка на поиск Aviasales. Календарь по умолчанию выключен (`FLIGHTS_LIVE=off`), т.к. разрешение на этот endpoint не подтверждено. Поезда синтетические всегда. Режим переключается переменной `FLIGHTS_SOURCE`: `auto` (по умолчанию) | `synthetic` | `aviasales`.
+**Откуда рейс.** Если на маршрут и дату собраны настоящие цены (`data/flights/`, собирает `data/build_flights.py` из Travelpayouts), отдаются они: у сегмента `source: "aviasales"`, `carrier` — код авиакомпании, `found_at` — когда цена найдена. Признака багажа в кэше Travelpayouts нет, поэтому `baggage: false` и оно указано в `demo_fields`. У таких рейсов `booking_url` — ссылка на поиск Aviasales. Где данных нет — генератор, как и раньше, без поля `source`. Живой запрос в Travelpayouts Data API выключен по умолчанию: нужны `TRAVELPAYOUTS_LIVE=on` и `AVIASALES_TOKEN`. Недокументированного календаря Aviasales (`aviasales_calendar`) в коде больше нет. Поезда синтетические всегда. Режим переключается переменной `FLIGHTS_SOURCE`: `auto` (по умолчанию) | `synthetic` | `aviasales`.
 
 ### Что генератор делает специально (для проверки агента)
 - Ночной дешёвый рейс без багажа, дневной и вечерний — дороже.
@@ -91,9 +93,11 @@ FastMCP, транспорт streamable HTTP: `http://parsing-mcp:8002/mcp` вн�
 ### `search_hotels(destination_id, check_in, nights, adults, children_ages=[], pets=false)`
 Отели с тарифами. Отели, которые не подходят по составу (`adults_only` при детях, животные без `pets_allowed`), не возвращаются.
 
-Отели отдаёт первый поставщик, который покрывает направление (`services/parsing/travel_mcp/providers.py`, переменная `HOTELS_SOURCE`).
+Источники планируются реестром/рейтингом (`services/parsing/travel_mcp/sources.py`): первые SOURCES_TOP_N
+доступных primary и обязательный запасной в конце. `HOTELS_SOURCE` ограничивает доступные источники.
+Предложения всегда читаются из БД; при сетевом сбое могут быть возвращены старые с явным stale/fetched_at.
 
-**Островок выключен.** `HOTELS_LIVE=off` в Python и compose; сайт не скрапится. Сохранённый парсер проверяется только на подменённой сети. Для разрешённого инвентаря предназначен `PartnerApiProvider`.
+**Островка в коде нет.** Парсер выдачи `ostrovok_live` удалён вместе с флагом `HOTELS_LIVE`; сайт не скрапится. Для разрешённого инвентаря предназначен `PartnerApiProvider`.
 
 **`osm`, по умолчанию.** Настоящие отели из OpenStreetMap, файлы `data/hotels/<ID>.json` собирает `data/build_hotels.py`.
 - Из OSM берутся `name`, `kind`, `stars` (0 — если не отмечены), `address`, `website`, `lat`/`lon` и `osm_url` — ссылка на объект на карте.

@@ -14,6 +14,8 @@ info:
 
     Cookie odin_user содержит непрозрачный u_<uuid>, HttpOnly, SameSite=Lax, Path=/,
     Max-Age=31536000 и Secure при HTTPS. Создаётся автоматически без регистрации.
+    Регистрация необязательна: после неё или входа cookie содержит токен t_<random>
+    (Max-Age 180 дней, на сервере хранится только sha256), а id аккаунта по cookie не принимается.
     Сессии, история, SSE, корзины и заказы доступны только владельцу; чужие ID дают 404.
     Все тексты REST и MCP проходят одинаковый входной контур. Не больше 30 ходов
     на пользователя в минуту и одного активного хода на сессию; превышение даёт 429.
@@ -22,6 +24,7 @@ servers:
     description: через nginx (web)
 tags:
   - name: system
+  - name: account
   - name: chat
   - name: cart
   - name: orders
@@ -55,6 +58,16 @@ paths:
                 data_notice: "Отели настоящие (OpenStreetMap), их цены и наличие — демо. Перелёты и трансферы синтетические."
 
   /api/me:
+    get:
+      tags: [account]
+      summary: Кто я и что агент помнит
+      description: Аноним или аккаунт и долгосрочный профиль из Memory. При недоступной Memory profile=null, остальное работает.
+      responses:
+        "200":
+          description: Текущий пользователь
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
     delete:
       tags: [chat]
       summary: Забыть мои поездки и предпочтения
@@ -70,6 +83,63 @@ paths:
                 properties:
                   forgotten: { type: boolean, const: true }
         "503": { description: Memory недоступна, повторите удаление }
+
+  /api/auth/register:
+    post:
+      tags: [account]
+      summary: Сохранить анонимного пользователя как аккаунт
+      description: Текущий анонимный user_id становится аккаунтом, его поездки и память остаются на месте. Cookie odin_user заменяется токеном входа; id аккаунта браузеру не выдаётся.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "200":
+          description: Аккаунт создан, выставлен токен входа
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "409": { description: Email занят или браузер уже вошёл в аккаунт }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/auth/login:
+    post:
+      tags: [account]
+      summary: Войти и перенести поездки этого браузера в аккаунт
+      description: Анонимные сессии, корзины, заказы и события памяти переходят к аккаунту (Memory.Merge), анонимный пользователь удаляется. При недоступной Memory ничего не переносится и возвращается 503. Не больше 10 неудачных попыток на email за 15 минут.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Вход выполнен
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Me"
+                  - type: object
+                    required: [merged_sessions]
+                    properties:
+                      merged_sessions: { type: integer, minimum: 0 }
+        "401": { description: Неверный email или пароль }
+        "429": { description: Слишком много неудачных попыток }
+        "503": { description: Memory недоступна, повторите вход }
+
+  /api/auth/logout:
+    post:
+      tags: [account]
+      summary: Выйти из аккаунта
+      description: Отзывает токен входа и выдаёт новый анонимный odin_user. Данные аккаунта сохраняются. Для анонима ничего не меняет.
+      responses:
+        "200":
+          description: Текущий пользователь после выхода
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
 
   /api/sessions/share:
     post:
@@ -99,6 +169,22 @@ paths:
         "422": { $ref: "#/components/responses/Invalid" }
 
   /api/sessions:
+    get:
+      tags: [account]
+      summary: Поездки текущего пользователя для меню
+      description: Только начатые поездки (есть реплика пользователя), свежие сверху, не больше 30. После входа в аккаунт — поездки со всех устройств.
+      responses:
+        "200":
+          description: Список поездок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: "#/components/schemas/TripListItem" }
     post:
       tags: [chat]
       summary: Начать новую поездку
@@ -417,6 +503,40 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    TripListItem:
+      type: object
+      required: [session_id, first_message, updated_at, city, month, stage]
+      properties:
+        session_id: { type: string }
+        first_message: { type: string, description: Первая реплика пользователя — из неё фронт делает название }
+        updated_at: { type: string, format: date-time }
+        city: { type: [string, "null"], description: Выбранное или названное направление }
+        month: { type: [integer, "null"], minimum: 1, maximum: 12 }
+        stage: { type: string }
+    Me:
+      type: object
+      required: [registered, email, profile]
+      properties:
+        registered: { type: boolean }
+        email: { type: [string, "null"] }
+        profile:
+          description: Долгосрочные предпочтения из Memory (город вылета, состав, бюджет, интересы, устойчивые отказы); null, если Memory недоступна.
+          type: [object, "null"]
+          additionalProperties: true
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, minLength: 3, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, minLength: 3, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 128 }
     Health:
       type: object
       required: [status]

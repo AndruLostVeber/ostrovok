@@ -1,17 +1,11 @@
-"""Gateway вызывает агента по gRPC; HTTP оставлен только для перехода."""
+"""Gateway вызывает поток хода и проверку агента только по gRPC."""
 import json
 import os
-import httpx
 from common.grpc import SCHEMA_VERSION, channel, metadata, timeout
 from common.generated import agent_pb2 as pb, agent_pb2_grpc as rpc
 
 
 async def turn(request, on_step=None):
-    if os.getenv("TRANSPORT", "grpc") == "http":
-        async with httpx.AsyncClient(timeout=timeout()) as client:
-            result = await client.post(os.getenv("AGENT_URL", "http://agent:8001") + "/agent/turn", json=request)
-            result.raise_for_status()
-            return result.json()
     async with channel(os.getenv("AGENT_ADDR", "agent:50051")) as connection:
         final = None
         async for event in rpc.AgentStub(connection).TurnStream(pb.TurnRequest(session_id=request["session_id"],
@@ -32,11 +26,6 @@ async def turn(request, on_step=None):
 
 
 async def validate(bundle, brief):
-    if os.getenv("TRANSPORT", "grpc") == "http":
-        async with httpx.AsyncClient(timeout=timeout(3)) as client:
-            response = await client.post(os.getenv("AGENT_URL", "http://agent:8001") + "/agent/validate", json={"bundle": bundle, "brief": brief})
-            response.raise_for_status()
-            return response.json()
     async with channel(os.getenv("AGENT_ADDR", "agent:50051")) as connection:
         reply = await rpc.AgentStub(connection).Validate(pb.ValidateRequest(
             state_json=json.dumps({"brief": brief, "bundles": [bundle]}), schema_version=SCHEMA_VERSION), timeout=timeout(3), metadata=metadata())

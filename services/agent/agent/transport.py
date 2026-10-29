@@ -26,8 +26,15 @@ def price(value):
     return sum(s["price_rub"] for s in _legs(value))
 
 
+def _within_limit(value, brief):
+    limit = brief.get("max_travel_hours")
+    return bool(value) and (not limit or all(s["duration_min"] <= limit*60 for s in _legs(value)))
+
+
 def pick_transport(plane, train, brief):
     """Возвращает режимы для пакетов: ['flight'], ['train'] или оба при разнице <15%."""
+    plane = plane if _within_limit(plane, brief) else None
+    train = train if _within_limit(train, brief) else None
     wanted = brief.get("transport_mode", "any")
     if wanted == "flight":
         return ["flight"] if plane else []
@@ -51,7 +58,8 @@ def allowed_legs(transport, brief):
         from datetime import timedelta
         return datetime.fromisoformat(back["depart_at"]).date() == hotel_day + timedelta(days=brief["nights"])
     pairs = [(out, back) for out in transport.get("outbound", []) for back in transport.get("return", [])
-             if out["kind"] == back["kind"] and aligned(out, back) and (out["kind"] != "train" or brief.get("transport_mode") == "train" or _eligible((out, back), brief))]
+             if out["kind"] == back["kind"] and aligned(out, back) and _within_limit((out, back), brief)
+             and (out["kind"] != "train" or brief.get("transport_mode") == "train" or _eligible((out, back), brief))]
     cheapest = {mode: min((p for p in pairs if p[0]["kind"] == mode), key=price, default=None)
                 for mode in ("flight", "train")}
     modes = pick_transport(cheapest["flight"], cheapest["train"], brief)

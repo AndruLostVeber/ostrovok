@@ -1,4 +1,6 @@
-import type { Action, Cart, Meta, Order, PostPurchaseKind, PostPurchaseRequest, SessionView, TurnResponse } from "./types";
+import type {
+  Action, Cart, Me, Meta, Order, PostPurchaseKind, PostPurchaseRequest, SessionView, TripListItem, TurnResponse,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -25,6 +27,13 @@ export const api = {
   createSession: () => post<TurnResponse>("/api/sessions"),
   share: (trip: string, bundle: string) => post<TurnResponse>("/api/sessions/share", { trip, bundle }),
   forget: () => call<{ forgotten: boolean }>("/api/me", { method: "DELETE" }),
+  me: () => call<Me>("/api/me"),
+  listSessions: () => call<{ sessions: TripListItem[] }>("/api/sessions"),
+  register: (email: string, password: string) =>
+    call<Me>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password }) }),
+  login: (email: string, password: string) =>
+    call<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  logout: () => call<Me>("/api/auth/logout", { method: "POST" }),
   getSession: (id: string) => call<SessionView>(`/api/sessions/${id}`),
   // имя из профиля агент видит в системном промпте; пустое не отправляем
   sendMessage: (id: string, text: string, userName?: string) =>

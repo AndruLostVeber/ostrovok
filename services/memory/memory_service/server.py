@@ -2,7 +2,7 @@
 import asyncio
 import json
 import os
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import grpc
 from google.protobuf.json_format import MessageToDict
 from common.grpc import SCHEMA_VERSION, serve
@@ -67,7 +67,7 @@ class Service(rpc.MemoryServicer):
             if entry[1] == 0:
                 self._gates.pop(key, None)
 
-    async def _mutation(self, method, *args, context=None, uid='', sid='', lookup_owner=False):
+    async def _mutation(self, method, *args, context=None, uid='', sid='', lookup_owner=False, also=''):
         fence = WriteFence(context)
         async def operation():
             owner = uid
@@ -76,7 +76,10 @@ class Service(rpc.MemoryServicer):
                 fence.check()
                 if not exists:
                     return None
-            async with self._gate(owner, sid):
+            async with AsyncExitStack() as gates:
+                await gates.enter_async_context(self._gate(owner, sid))
+                if also:
+                    await gates.enter_async_context(self._gate(also))
                 fence.check()
                 return await asyncio.to_thread(method, *args, fence=fence)
         # Gate принадлежит job, а не RPC: отмена RPC не освобождает gate до
@@ -214,6 +217,17 @@ class Service(rpc.MemoryServicer):
             return pb.Ack(ok=True)
         except Exception:
             # Удаление требует обоих хранилищ; при отказе Redis успех не подтверждается.
+            return pb.Ack(ok=False)
+
+    async def Merge(self, request, context):
+        src, dst = request.from_user_id, request.to_user_id
+        if not src or not dst or src == dst:
+            return await self._invalid(context)
+        try:
+            await self._mutation(self.repository.merge, src, dst, context=context, uid=src, also=dst)
+            return pb.Ack(ok=True)
+        except Exception:
+            # Как и Forget: без подтверждения Gateway не переносит сессии и не меняет cookie.
             return pb.Ack(ok=False)
 
     async def Reset(self, request, context):

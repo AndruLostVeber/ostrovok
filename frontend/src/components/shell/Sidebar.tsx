@@ -2,6 +2,7 @@ import { PanelLeftClose, SquarePen, X } from "lucide-react";
 import { useState } from "react";
 import type { Prefs, UpdatePrefs } from "../../hooks/usePrefs";
 import { entryTitle, type Trip } from "../../hooks/useTrip";
+import { AccountDialog } from "../account/AccountDialog";
 import { initial, ProfileMenu } from "./ProfileMenu";
 
 type Props = { t: Trip; prefs: Prefs; setPrefs: UpdatePrefs; onClose: () => void; onPicked: () => void };
@@ -9,6 +10,7 @@ type Props = { t: Trip; prefs: Prefs; setPrefs: UpdatePrefs; onClose: () => void
 /** Левое меню как у ChatGPT: новая поездка, список поездок, профиль внизу. По умолчанию скрыто. */
 export function Sidebar({ t, prefs, setPrefs, onClose, onPicked }: Props) {
   const [profileOpen, setProfileOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const busy = !!t.pending;
   const go = (fn: () => void) => {
     fn();
@@ -52,12 +54,14 @@ export function Sidebar({ t, prefs, setPrefs, onClose, onPicked }: Props) {
           <span className="avatar avatar--user" aria-hidden>{initial(prefs.name)}</span>
           <span className="side__profile-text">
             <b>{prefs.name.trim() || "Путешественник"}</b>
-            <small>Профиль</small>
+            <small>{t.me?.registered ? t.me.email : "Профиль · без аккаунта"}</small>
           </span>
         </button>
       </nav>
-      {profileOpen && <ProfileMenu prefs={prefs} setPrefs={setPrefs} busy={busy} onForget={t.forget}
-        onClose={() => setProfileOpen(false)} />}
+      {profileOpen && <ProfileMenu prefs={prefs} setPrefs={setPrefs} busy={busy} me={t.me}
+        onAccount={() => { setProfileOpen(false); setAccountOpen(true); }} onLogout={t.logout}
+        onForget={t.forget} onClose={() => setProfileOpen(false)} />}
+      <AccountDialog t={t} open={accountOpen} onClose={() => setAccountOpen(false)} />
     </>
   );
 }

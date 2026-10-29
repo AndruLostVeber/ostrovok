@@ -3,7 +3,13 @@ from sqlalchemy import MetaData, Table, Column, Text, Float, BigInteger, DateTim
 from sqlalchemy.dialects.postgresql import JSONB
 
 metadata = MetaData(schema="gateway")
-users = Table('users',metadata,Column('id',Text,primary_key=True),Column('created_at',DateTime(timezone=True),server_default=func.now()))
+users = Table('users',metadata,Column('id',Text,primary_key=True),Column('created_at',DateTime(timezone=True),server_default=func.now()),
+    Column('email',Text),Column('password_hash',Text),Column('registered_at',DateTime(timezone=True)))
+auth_tokens = Table('auth_tokens',metadata,Column('token_hash',Text,primary_key=True),
+    Column('user_id',Text,ForeignKey('gateway.users.id',ondelete='CASCADE'),nullable=False),
+    Column('created_at',DateTime(timezone=True),server_default=func.now()),Column('expires_at',DateTime(timezone=True),nullable=False))
+auth_failures = Table('auth_failures',metadata,Column('id',BigInteger,primary_key=True,autoincrement=True),
+    Column('email',Text,nullable=False),Column('created_at',DateTime(timezone=True),server_default=func.now()))
 turn_requests = Table('turn_requests',metadata,Column('id',BigInteger,primary_key=True,autoincrement=True),
     Column('user_id',Text,ForeignKey('gateway.users.id',ondelete='CASCADE'),nullable=False),
     Column('created_at',DateTime(timezone=True),server_default=func.now()))

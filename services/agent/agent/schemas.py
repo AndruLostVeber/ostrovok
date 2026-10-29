@@ -103,21 +103,3 @@ class AgentTurnResponse(BaseModel):
     state: TripState
     trace: list[TraceStep]
     llm_mode: Literal["gigachat", "openai", "none"]
-
-
-class ValidateRequest(BaseModel):
-    bundle: dict[str, Any]
-    brief: TripBrief
-
-
-class ValidateResponse(BaseModel):
-    ok: bool
-    checks: list[dict[str, Any]]
-
-
-class LlmStatus(BaseModel):
-    provider: Literal["gigachat", "openai", "none"]
-    model: str | None = None
-    ok: bool
-    latency_ms: int | None = None
-    error: str | None = None

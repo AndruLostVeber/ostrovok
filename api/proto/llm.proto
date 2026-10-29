@@ -1,7 +1,8 @@
 syntax = "proto3";
 package odin.llm.v1;
 service Llm { rpc Complete(CompleteRequest) returns (Completion); rpc Status(StatusRequest) returns (StatusResponse); }
-message ChatMessage { string role = 1; string content = 2; }
+// tool_calls_json — вызовы инструментов в реплике ai, tool_call_id — ответ инструмента (роль tool), задача act.
+message ChatMessage { string role = 1; string content = 2; string tool_calls_json = 3; string tool_call_id = 4; }
 message CompleteRequest {
   string task = 1;
   repeated ChatMessage messages = 2;
@@ -12,6 +13,7 @@ message CompleteRequest {
   string schema_version = 7;
   string prompt_version = 8;
   double temperature = 9;
+  string tools_json = 10;  // act: описания инструментов в формате OpenAI function
 }
 message Completion {
   string text = 1;
@@ -21,6 +23,7 @@ message Completion {
   bool cached = 5;
   int32 attempts = 6;
   string schema_version = 7;
+  string tool_calls_json = 8;  // act: [{id, name, args}]
 }
 message StatusRequest { bool probe = 1; }
 message StatusResponse { string provider = 1; string model = 2; bool ok = 3; string error = 4; int64 latency_ms = 5; }

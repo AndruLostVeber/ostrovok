@@ -264,10 +264,21 @@ def test_repeated_session_creation_returns_same_response(neighbors):
 
 
 @pytest.mark.parametrize('passport',['Паспорт серия 4510 номер 123456','Паспорт: 4510 № 123456'])
-def test_passport_with_number_marker_is_masked(neighbors,passport):
+def test_passport_with_number_marker_is_masked(neighbors,passport,monkeypatch):
+    # ID — метаданные, и случайный UUID может содержать цифры паспорта.
+    # Воспроизводим это намеренно, проверяя при этом все содержательные поля.
+    original_uuid4 = uuid.uuid4
+    monkeypatch.setattr(uuid,'uuid4',lambda: uuid.UUID(hex=original_uuid4().hex[:-10]+'4510123456'))
     agent,_ = neighbors;sid=start()
     response=post(sid,passport+', хочу в Сочи')
     assert response['status']==200
-    assert '4510' not in json.dumps(STORE.get_session(sid),ensure_ascii=False)
-    assert '123456' not in json.dumps(response,ensure_ascii=False)
-    assert '[паспорт]' in json.loads(agent.requests[-1][1].event_json)['text']
+    session=STORE.get_session(sid)
+    assert '4510123456' in session['id']
+    for envelope in (session,response['body']):
+        content={'state':envelope['state'],'trace':envelope.get('trace',[]),
+                 'messages':[{key:message.get(key) for key in ('text','blocks','trace')}
+                             for message in envelope.get('messages',[])]}
+        serialized=json.dumps(content,ensure_ascii=False)
+        assert '4510' not in serialized and '123456' not in serialized
+    assert [message['text'] for message in session['messages'] if message['role']=='user']==['[паспорт], хочу в Сочи']
+    assert json.loads(agent.requests[-1][1].event_json)['text']=='[паспорт], хочу в Сочи'

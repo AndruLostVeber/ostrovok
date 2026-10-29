@@ -1,0 +1,10 @@
+{
+  "agent": 266,
+  "parsing": 82,
+  "gateway": 49,
+  "llm": 82,
+  "memory": 24,
+  "guards": 29,
+  "libs": 21,
+  "tests": 11
+}

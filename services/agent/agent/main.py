@@ -1,20 +1,17 @@
-"""HTTP-обёртка агента. Контракт — api/agent.yaml."""
+"""Вычисление хода агента без хранения; вызывается gRPC-сервером и eval."""
 
 import logging
+import os
 
-from fastapi import FastAPI
-
-from agent import checks, llm, prompts, hints
+from agent import hints, hybrid, llm, prompts
 from common.grpc import session_id
 from agent.summary import trip_summary
 from agent.graph import _merge
 from agent.schemas import TripBrief
 from agent.graph import GRAPH
-from agent.schemas import (AgentTurnRequest, AgentTurnResponse, LlmStatus, TripState, ValidateRequest,
-                           ValidateResponse)
+from agent.schemas import AgentTurnRequest, AgentTurnResponse, TripState
 
 log = logging.getLogger("agent")
-app = FastAPI(title="agent-transition", version="0.2.0")
 
 
 class TraceBuffer(list):
@@ -27,11 +24,6 @@ class TraceBuffer(list):
         super().append(value)
         if self.callback:
             self.callback(value)
-
-
-@app.get("/health")
-def health() -> dict:
-    return {"status": "ok"}
 
 
 async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
@@ -58,6 +50,21 @@ async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
             if key == "interests":
                 value = hints.clean(value)
             _merge(brief, {key: value}, source="profile")
+    engine = os.getenv("AGENT_ENGINE", "graph")  # hybrid / free — docs/HYBRID.md
+    if engine in ("hybrid", "free"):
+        async def fallback(state):
+            result = await GRAPH.ainvoke({**initial, "state": state})
+            if result["notes"] and result["messages"]:
+                result["messages"][0]["blocks"][:0] = [{"type": "notice", "level": "warn", "text": n}
+                                                       for n in result["notes"]]
+            return result["messages"], result["state"]
+
+        with prompts.turn_context({**req.context, "history": initial["history"]}):
+            messages, state = await hybrid.turn(initial["state"], initial["event"], initial["history"], initial["trace"],
+                                                guards=engine == "hybrid", macro=engine == "hybrid", fallback=fallback)
+        state["summary"] = trip_summary(state)
+        return AgentTurnResponse(messages=messages, state=TripState.model_validate(state), trace=initial["trace"],
+                                 llm_mode=llm.mode())
     try:
         with prompts.turn_context({**req.context, "history": initial["history"]}):
             result = await GRAPH.ainvoke(initial)
@@ -73,22 +80,3 @@ async def turn(req: AgentTurnRequest, on_step=None) -> AgentTurnResponse:
     result["state"]["summary"] = trip_summary(result["state"])
     return AgentTurnResponse(messages=result["messages"], state=TripState.model_validate(result["state"]),
                              trace=result["trace"], llm_mode=llm.mode())
-
-
-@app.post("/agent/validate", response_model=ValidateResponse)
-def validate(req: ValidateRequest) -> ValidateResponse:
-    result = checks.check_bundle(req.bundle.get("items", []), bool(req.brief.children_ages))
-    return ValidateResponse(ok=not any(c["status"] == "fail" for c in result), checks=result)
-
-
-@app.get("/agent/llm/status", response_model=LlmStatus)
-async def llm_status() -> LlmStatus:
-    return LlmStatus(**await llm.status())
-
-
-
-
-@app.post("/agent/turn", response_model=AgentTurnResponse)
-async def http_turn(req: AgentTurnRequest):
-    await llm.status()
-    return await turn(req)

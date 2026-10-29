@@ -286,6 +286,41 @@ def test_explicit_travel_limit_is_kept():
     assert not chat.cards(resp)
 
 
+def test_destination_search_keeps_user_limit_despite_stale_assumption():
+    chat = Chat()
+    chat.say(BASE)
+    brief = chat.state["brief"]
+    brief["max_travel_hours"] = 1
+    brief["sources"]["max_travel_hours"] = "user"
+    brief["assumptions"].append("max_travel_hours")
+    resp = chat.say(action={"type": "update_brief", "patch": {"min_sea_c": 30}})
+    assert not chat.cards(resp)
+    assert chat.state["brief"]["max_travel_hours"] == 1
+
+
+@pytest.mark.parametrize("source,limit,expected_count,relaxed", [
+    ("inferred", 8, 3, True), ("default", 8, 3, True),
+    ("user", 8, 0, False), ("inferred", 30, 3, False),
+])
+def test_real_train_time_relaxes_only_empty_soft_limit(source, limit, expected_count, relaxed):
+    chat = Chat()
+    resp = chat.say("На море в июле из Москвы на поезде на десять ночей, двое взрослых с ребёнком 6 лет")
+    assert any(c["destination_id"] == "AER" for c in chat.cards(resp))
+    brief = chat.state["brief"]
+    brief["max_travel_hours"] = limit
+    brief["sources"]["max_travel_hours"] = source
+    if "max_travel_hours" not in brief["assumptions"]:
+        brief["assumptions"].append("max_travel_hours")
+    resp = chat.say(action={"type": "select_destination", "destination_id": "AER"})
+    assert len(chat.state["bundles"]) == expected_count
+    assert chat.state["brief"]["max_travel_hours"] == (None if relaxed else limit)
+    assert ("max_travel_hours" not in chat.state["brief"]["assumptions"]) is relaxed
+    assert any("снял своё допущение" in n for n in chat.notices(resp)) is relaxed
+    for bundle in chat.state["bundles"]:
+        assert all(i["details"]["mode"] == "train" for i in bundle["items"]
+                   if i["kind"] in {"outbound", "return"})
+
+
 def test_package_level_wish_keeps_destination():
     chat = Chat()
     first = chat.cards(chat.say(BASE))

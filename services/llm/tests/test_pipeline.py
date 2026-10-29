@@ -74,8 +74,12 @@ def replies(monkeypatch):
         def __init__(self, name, temperature):
             self.name, self.temperature = name, temperature
             self.max_tokens = None
+            self.tools = None
         def bind(self, **kwargs):
             self.max_tokens = kwargs["max_tokens"]
+            return self
+        def bind_tools(self, tools):
+            self.tools = tools
             return self
         def invoke(self, messages):
             with lock:
@@ -83,6 +87,8 @@ def replies(monkeypatch):
                 value = queue.pop(0)
             if isinstance(value, BaseException):
                 raise value
+            if isinstance(value, dict):  # реплика с вызовами инструментов (задача act)
+                return SimpleNamespace(**value, usage_metadata={"input_tokens": 10, "output_tokens": 5})
             return SimpleNamespace(content=value, usage_metadata={"input_tokens": 10, "output_tokens": 5})
     monkeypatch.setattr(provider, "_configured_model", Model)
     return queue, calls
@@ -535,3 +541,78 @@ def test_cache_writer_does_not_store_nonfinite_values(value,caplog):
     asyncio.run(runtime.put("test-cache",{"value":value}))
     assert not redis.values
     assert "redis_cache_invalid" in caplog.text
+
+
+def test_json_schema_joins_first_system_message(replies):
+    # GigaChat отвечает 400 на второе system-сообщение — схема дописывается в первое
+    queue, calls = replies
+    queue.append('{"guests":2}')
+    req = pb.CompleteRequest(task="parse", messages=[pb.ChatMessage(role="system", content="Ты разбираешь запрос."),
+                                                     pb.ChatMessage(role="human", content="Москва, два гостя")],
+                             json_schema='{"type":"object"}', max_tokens=100, session_id="s", user_id="u",
+                             schema_version=SCHEMA_VERSION, prompt_version="p1")
+    run(Service(Runtime(RedisStub())), req)
+    sent = calls[0][3]
+    assert [role for role, _ in sent] == ["system", "human"]
+    assert sent[0][1].startswith("Ты разбираешь запрос.") and req.json_schema in sent[0][1]
+
+
+TOOLS = [{"type": "function", "function": {"name": "ask_user", "description": "вопрос",
+                                           "parameters": {"type": "object", "properties": {"q": {"type": "string"}}}}}]
+
+
+def act_request(**kwargs):
+    messages = kwargs.pop("messages", [pb.ChatMessage(role="system", content="агент"),
+                                       pb.ChatMessage(role="human", content="к морю")])
+    return pb.CompleteRequest(task="act", messages=messages, tools_json=kwargs.pop("tools_json", json.dumps(TOOLS)),
+                              max_tokens=100, session_id="s", user_id="u", schema_version=SCHEMA_VERSION,
+                              prompt_version="p1", **kwargs)
+
+
+def test_tools_only_with_act():
+    from llm_service.server import validate_request
+    validate_request(act_request())
+    with pytest.raises(ValueError):
+        validate_request(act_request(tools_json=""))
+    with pytest.raises(ValueError):
+        validate_request(request(tools_json=json.dumps(TOOLS)))
+
+
+@pytest.mark.parametrize("raw", [
+    "[]",
+    '{"type":"function"}',
+    json.dumps([{"type": "code", "function": {"name": "x"}}]),
+    json.dumps([{"type": "function", "function": {"name": "drop table"}}]),
+    json.dumps([{"type": "function", "function": {"name": "x", "parameters": {"type": "bad"}}}]),
+    json.dumps([TOOLS[0]] * 25),
+])
+def test_tools_check_rejects_bad_descriptions(raw):
+    from llm_service.server import tools_check
+    with pytest.raises(Exception):
+        tools_check(raw)
+
+
+def test_act_messages_keep_roles_and_tool_calls():
+    from llm_service.server import act_messages
+    call = {"id": "c1", "name": "ask_user", "args": {"q": "когда?"}}
+    out = act_messages(act_request(messages=[
+        pb.ChatMessage(role="system", content="агент"),
+        pb.ChatMessage(role="user", content="к морю"),
+        pb.ChatMessage(role="ai", content="", tool_calls_json=json.dumps([call])),
+        pb.ChatMessage(role="tool", content='{"ok":true}', tool_call_id="c1"),
+    ]))
+    assert [type(m).__name__ for m in out] == ["SystemMessage", "HumanMessage", "AIMessage", "ToolMessage"]
+    assert out[2].tool_calls[0]["name"] == "ask_user" and out[2].tool_calls[0]["args"] == {"q": "когда?"}
+    assert out[3].tool_call_id == "c1"
+
+
+def test_act_returns_whole_reply_without_cache(replies):
+    queue, calls = replies
+    reply = {"content": "", "tool_calls": [{"id": "c1", "name": "ask_user", "args": {"q": "когда?"}}]}
+    queue.extend([reply, dict(reply)])
+    redis = RedisStub()
+    service = Service(Runtime(redis))
+    first, second = run(service, act_request()), run(service, act_request())
+    assert len(calls) == 2 and not first.cached and not second.cached
+    assert json.loads(first.tool_calls_json) == [{"id": "c1", "name": "ask_user", "args": {"q": "когда?"}}]
+    assert first.tokens_in == 10 and first.attempts == 1

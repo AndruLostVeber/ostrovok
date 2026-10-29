@@ -36,7 +36,6 @@ services:
       GUARDS_URL_ALLOWLIST: ${GUARDS_URL_ALLOWLIST:-ostrovok.ru,www.ostrovok.ru,aviasales.ru,www.aviasales.ru,travelpayouts.com,www.travelpayouts.com,openstreetmap.org,www.openstreetmap.org,rzd.ru,www.rzd.ru,ticket.rzd.ru,tutu.ru,www.tutu.ru}
       IDEMPOTENCY_HASH_SECRET: ${IDEMPOTENCY_HASH_SECRET:-local-development}
       TURN_DEADLINE_S: ${TURN_DEADLINE_S:-25}
-      TRANSPORT: ${TRANSPORT:-grpc}
       DATABASE_URL: postgresql+psycopg://gateway:${GATEWAY_DB_PASSWORD:-gateway-local}@postgres/odin?options=-csearch_path%3Dgateway,public
     depends_on:
       agent: {condition: service_healthy}
@@ -51,7 +50,7 @@ services:
     build: {context: ., dockerfile: services/agent/Dockerfile}
     networks: [agent-rpc]
     environment:
-      TRANSPORT: ${TRANSPORT:-grpc}
+      AGENT_ENGINE: ${AGENT_ENGINE:-graph}
       PARSING_ADDR: parsing:50052
       LLM_ADDR: llm:50053
       GUARDS_CANARY: ${GUARDS_CANARY:-odin-guard-development-marker}
