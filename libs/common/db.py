@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 
@@ -17,18 +17,12 @@ def sessions(db):
     return sessionmaker(db, expire_on_commit=False)
 
 
-def migrate(directory, schema, url=None, revision="head"):
-    from alembic import command
-    from alembic.config import Config
-    cfg = Config(str(Path(directory) / "alembic.ini"))
-    cfg.set_main_option("script_location", str(Path(directory) / "migrations"))
-    cfg.set_main_option("schema", schema)
-    cfg.attributes["url"] = url
-    db = engine(url)
-    try:
-        with db.begin() as connection:
-            connection.execute(text('select pg_advisory_xact_lock(hashtext(:key))'), {'key':'alembic:'+schema})
-            cfg.attributes['connection'] = connection
-            command.upgrade(cfg, revision)
-    finally:
-        db.dispose()
+def migrate(schema, url=None, version=None):
+    """goose up (или up-to version) для схемы сервиса; каталоги миграций — migrations/<schema>."""
+    import subprocess
+    from sqlalchemy.engine import make_url
+    dsn = make_url(url or os.environ["DATABASE_URL"]).set(drivername="postgres", query={"sslmode": "disable"})
+    directory = Path(os.getenv("MIGRATIONS_DIR", Path(__file__).resolve().parents[2] / "migrations")) / schema
+    command = ["up"] if version is None else ["up-to", str(version)]
+    subprocess.run(["goose", "-dir", str(directory), "-table", schema + ".goose_db_version",
+        "postgres", dsn.render_as_string(hide_password=False), *command], check=True)

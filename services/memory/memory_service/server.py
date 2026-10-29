@@ -229,10 +229,7 @@ class Service(rpc.MemoryServicer):
 
 
 async def main():
-    from pathlib import Path
-    from common.db import migrate
     from sqlalchemy import text
-    migrate(Path(__file__).resolve().parents[1], 'memory')
     service = Service()
     def readiness():
         with service.repository.transaction() as c:

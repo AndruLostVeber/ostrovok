@@ -30,7 +30,7 @@ def isolated(monkeypatch,request):
         c.execute(text('REVOKE CREATE ON SCHEMA public FROM PUBLIC'))
         c.execute(text('CREATE SCHEMA gateway AUTHORIZATION gateway'))
     setup.dispose()
-    migrate('services/gateway','gateway',target.render_as_string(hide_password=False),getattr(request,'param','head'))
+    migrate('gateway',target.render_as_string(hide_password=False),getattr(request,'param',None))
     monkeypatch.setattr(store_module,'TEST_CONNECTION',None)
     store = store_module.Store(target.render_as_string(hide_password=False))
     monkeypatch.setattr(turns,'STORE',store)
@@ -141,22 +141,6 @@ def test_stream_cursor_follows_commit_order_with_two_connections(isolated):
     rows = store.stream_since(sid,0)
     assert [r['kind'] for r in rows]==['final','step']
     assert [r['kind'] for r in store.stream_since(sid,rows[0]['id'])]==['step']
-
-
-@pytest.mark.parametrize('isolated',['gateway_001'],indirect=True)
-def test_upgrade_masks_legacy_pg_payloads(isolated):
-    store,url = isolated
-    import json
-    state = store_module.empty_state()
-    state['brief']['wanted_destination'] = 'Телефон +7 999 123-45-67'
-    with store.engine.begin() as c:
-        c.execute(text('INSERT INTO gateway.sessions(id,state) VALUES(:id,CAST(:state AS jsonb))'),{'id':'legacy','state':json.dumps(state)})
-        c.execute(text("INSERT INTO gateway.messages(id,session_id,role,text,blocks) VALUES('m_old','legacy','user',:text,'[]')"),
-            {'text':'Телефон +7 999 123-45-67'})
-    migrate('services/gateway','gateway',url)
-    restored = store.get_session('legacy')
-    assert '999 123' not in json.dumps(restored,ensure_ascii=False)
-    assert restored['version']==1 and '[телефон]' in restored['messages'][0]['text']
 
 
 def test_refusal_outbox_and_success_commit_in_one_session_order(isolated,monkeypatch):

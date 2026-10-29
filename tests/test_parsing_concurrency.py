@@ -25,7 +25,7 @@ def test_concurrent_refresh_preserves_link_and_duration(monkeypatch):
             c.execute(text('CREATE SCHEMA parsing AUTHORIZATION parsing'))
         setup.dispose()
         url = base.set(database=name).render_as_string(hide_password=False)
-        migrate('services/parsing','parsing',url)
+        migrate('parsing',url)
         monkeypatch.setenv('PARSING_DATABASE_URL',url)
         monkeypatch.setattr(offers,'TEST_CONNECTION',None)
         first,second = offers.connect(),offers.connect();stores=[first,second]

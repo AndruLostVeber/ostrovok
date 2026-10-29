@@ -88,9 +88,6 @@ def readiness(store):
 
 
 if __name__ == "__main__":
-    from pathlib import Path
-    from common.db import migrate
-    migrate(Path(__file__).resolve().parents[1], 'parsing')
     store = offer_store.connect(shared=True)
     offer_store.load_json(store,catalog.DATA_DIR)  # идемпотентно, включая недостающие маршруты
     asyncio.run(serve(rpc.add_ParsingServicer_to_server, Service(), 50052, readiness=lambda: readiness(store)))

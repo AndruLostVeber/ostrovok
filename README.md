@@ -48,6 +48,7 @@ docker compose up --build
 | memory | 50054 gRPC | Durable inbox; `Context.stale=true` до трека memory |
 | guards | 50055 gRPC | L1: PII, карты, словарь инъекций и разрешённые ссылки |
 | postgres | 5432 | pgvector/pgvector:pg16; схемы и роли gateway/parsing/memory |
+| migrate | — | Одноразовый goose up по схемам, [migrations](migrations/README.md) |
 | redis | 6379 | Производные данные, подключение в функциональных треках |
 
 Межсервисные контракты — [api/proto](api/proto). Сгенерированный код не коммитится.
@@ -123,7 +124,7 @@ Gateway принимает его ответы, но HTTP Gateway слушает
 
 Сначала остановить прежний Gateway/parsing и сделать backup/checkpoint SQLite.
 `PYTHONPATH=libs:services/gateway:services/parsing python scripts/migrate_sqlite_to_pg.py --app-db /backup/app.db --flights-db /backup/flights.db`
-использует `GATEWAY_DATABASE_URL` и `PARSING_DATABASE_URL` после Alembic миграций. Исходники открываются только для чтения; активный WAL отклоняется.
+использует `GATEWAY_DATABASE_URL` и `PARSING_DATABASE_URL` после миграций goose. Исходники открываются только для чтения; активный WAL отклоняется.
 В Docker удобнее выполнить импорт каждой базы в контейнере её владельца после `docker compose up --wait`:
 каталог backup должен быть доступен Docker, а копии файлов — читаемы UID 10001. Монтирование остаётся read-only.
 
