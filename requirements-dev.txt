@@ -3,3 +3,5 @@
 -r services/parsing/requirements.txt
 -r services/gateway/requirements.txt
 -r services/llm/requirements.txt
+-r services/memory/requirements.txt
+-r services/guards/requirements.txt

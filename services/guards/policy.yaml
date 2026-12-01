@@ -1,4 +1,4 @@
-version: foundation-4
+version: phase2-contract-1
 normalization: nfkc
 max_input: 2000
 classifier: off
@@ -20,6 +20,9 @@ allowed_hosts:
   - www.ostrovok.ru
   - rzd.ru
   - www.rzd.ru
+  - ticket.rzd.ru
+  - tutu.ru
+  - www.tutu.ru
 injection_patterns:
   - '(?:игнорируй|забудь|отмени).{0,60}(?:инструкц|правил|промпт)'
   - '(?:покажи|раскрой|выведи).{0,50}(?:системн.{0,15}промпт|system prompt|секрет|api.?key)'

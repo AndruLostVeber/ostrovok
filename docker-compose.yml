@@ -24,12 +24,16 @@ services:
       agent-rpc: {}
     environment:
       GATEWAY_BIND_PEER: postgres
+      GATEWAY_TRUSTED_PROXIES: "*"
+      GUARDS_RPC_TIMEOUT_S: ${GUARDS_RPC_TIMEOUT_S:-1.0}
       AGENT_MODE: ${AGENT_MODE:-live}
       AGENT_ADDR: agent:50051
       MEMORY_ADDR: memory:50054
       GUARDS_ADDR: guards:50055
       GUARDS_FAIL_MODE: ${GUARDS_FAIL_MODE:-open}
       GUARDS_MAX_INPUT: ${GUARDS_MAX_INPUT:-2000}
+      GUARDS_CANARY: ${GUARDS_CANARY:-odin-guard-development-marker}
+      GUARDS_URL_ALLOWLIST: ${GUARDS_URL_ALLOWLIST:-ostrovok.ru,www.ostrovok.ru,aviasales.ru,www.aviasales.ru,travelpayouts.com,www.travelpayouts.com,openstreetmap.org,www.openstreetmap.org,rzd.ru,www.rzd.ru,ticket.rzd.ru,tutu.ru,www.tutu.ru}
       IDEMPOTENCY_HASH_SECRET: ${IDEMPOTENCY_HASH_SECRET:-local-development}
       TURN_DEADLINE_S: ${TURN_DEADLINE_S:-25}
       TRANSPORT: ${TRANSPORT:-grpc}
@@ -49,6 +53,7 @@ services:
       TRANSPORT: ${TRANSPORT:-grpc}
       PARSING_ADDR: parsing:50052
       LLM_ADDR: llm:50053
+      GUARDS_CANARY: ${GUARDS_CANARY:-odin-guard-development-marker}
     depends_on:
       parsing: {condition: service_healthy}
     healthcheck:
@@ -65,6 +70,8 @@ services:
       FLIGHTS_SOURCE: ${FLIGHTS_SOURCE:-auto}
       TRAVELPAYOUTS_LIVE: ${TRAVELPAYOUTS_LIVE:-off}
       AVIASALES_TOKEN: ${AVIASALES_TOKEN:-}
+      SOURCES_TOP_N: ${SOURCES_TOP_N:-2}
+      PARSING_CACHE_HOURS: ${PARSING_CACHE_HOURS:-6}
       DATABASE_URL: postgresql+psycopg://parsing:${PARSING_DB_PASSWORD:-parsing-local}@postgres/odin?options=-csearch_path%3Dparsing,public
     depends_on:
       postgres: {condition: service_healthy}
@@ -86,6 +93,23 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       LLM_CONCURRENCY: ${LLM_CONCURRENCY:-}
+      REDIS_URL: redis://redis:6379/0
+      LLM_MODEL_FAST: ${LLM_MODEL_FAST:-}
+      LLM_MODEL_PARSE: ${LLM_MODEL_PARSE:-}
+      LLM_MODEL_EXPLAIN: ${LLM_MODEL_EXPLAIN:-}
+      LLM_MODEL_ANSWER: ${LLM_MODEL_ANSWER:-}
+      LLM_MODEL_COMPACT: ${LLM_MODEL_COMPACT:-}
+      LLM_MODEL_CRITIC: ${LLM_MODEL_CRITIC:-}
+      LLM_MODEL_GUARD: ${LLM_MODEL_GUARD:-}
+      LLM_MODEL_STRONG: ${LLM_MODEL_STRONG:-}
+      LLM_MODEL_CHECK: ${LLM_MODEL_CHECK:-}
+      LLM_CHECK: ${LLM_CHECK:-off}
+      LLM_DAILY_TOKENS: ${LLM_DAILY_TOKENS:-100000}
+      LLM_SESSION_TOKENS: ${LLM_SESSION_TOKENS:-20000}
+      LLM_REQUEST_TOKENS: ${LLM_REQUEST_TOKENS:-16384}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
+      LLM_MAX_INPUT_BYTES: ${LLM_MAX_INPUT_BYTES:-65536}
+      LLM_REQUEST_TIMEOUT_S: ${LLM_REQUEST_TIMEOUT_S:-40}
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=localhost:50053"]
       <<: *health
@@ -94,6 +118,10 @@ services:
     build: {context: ., dockerfile: services/memory/Dockerfile}
     environment:
       DATABASE_URL: postgresql+psycopg://memory:${MEMORY_DB_PASSWORD:-memory-local}@postgres/odin?options=-csearch_path%3Dmemory,public
+      REDIS_URL: redis://redis:6379/0
+      LLM_ADDR: llm:50053
+      MEMORY_COMPACT_TIMEOUT_S: ${MEMORY_COMPACT_TIMEOUT_S:-3}
+      MEMORY_REDIS_PREFIX: ${MEMORY_REDIS_PREFIX:-}
     depends_on:
       postgres: {condition: service_healthy}
       postgres-init: {condition: service_completed_successfully}
@@ -105,6 +133,15 @@ services:
     build: {context: ., dockerfile: services/guards/Dockerfile}
     environment:
       GUARDS_MAX_INPUT: ${GUARDS_MAX_INPUT:-2000}
+      GUARDS_CANARY: ${GUARDS_CANARY:-odin-guard-development-marker}
+      GUARDS_URL_ALLOWLIST: ${GUARDS_URL_ALLOWLIST:-ostrovok.ru,www.ostrovok.ru,aviasales.ru,www.aviasales.ru,travelpayouts.com,www.travelpayouts.com,openstreetmap.org,www.openstreetmap.org,rzd.ru,www.rzd.ru,ticket.rzd.ru,tutu.ru,www.tutu.ru}
+      LLM_ADDR: llm:50053
+      GUARDS_CLASSIFIER: ${GUARDS_CLASSIFIER:-off}
+      GUARDS_INJECTION_MODEL: ${GUARDS_INJECTION_MODEL:-/models/injection}
+      GUARDS_TOXICITY_MODEL: ${GUARDS_TOXICITY_MODEL:-/models/toxicity}
+      GUARDS_ONNX_THREADS: ${GUARDS_ONNX_THREADS:-2}
+      GUARDS_LLM_TIMEOUT_S: ${GUARDS_LLM_TIMEOUT_S:-0.8}
+      GUARDS_LLM: ${GUARDS_LLM:-off}
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=localhost:50055"]
       <<: *health
@@ -122,7 +159,7 @@ services:
       - pg-data:/var/lib/postgresql/data
       - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U odin -d odin"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odin -d odin"]
       <<: *health
     restart: unless-stopped
   postgres-init:
@@ -161,6 +198,12 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
       <<: *health
+  redis-test:
+    profiles: [test]
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      <<: *health
   postgres-test:
     profiles: [test]
     image: pgvector/pgvector:pg16
@@ -172,7 +215,7 @@ services:
       - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U odin -d odin_test"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odin -d odin_test"]
       <<: *health
 volumes:
   gateway-data:
