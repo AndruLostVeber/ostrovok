@@ -93,6 +93,61 @@ def test_optional_visa_only_relevant_and_once():
     assert all(c["question_id"] != "q_visa" for c in graph._optional_questions(no_visa, [{"visa": {"regime": "free"}}]))
 
 
+def test_optional_stack_remains_pending_until_each_answer():
+    first = chat("к морю в ноябре из Москвы на неделю вдвоём")
+    assert {q["question_id"] for q in questions(first)} == {"q_budget", "q_visa"}
+    assert set(first["state"]["pending_questions"]) == {"q_budget", "q_visa"}
+    second = chat(state=first["state"], action={"type": "answer_question", "question_id": "q_budget", "option_ids": ["100000"]})
+    assert second["state"]["brief"]["budget_rub"] == 100000
+    assert second["state"]["pending_questions"] == ["q_visa"]
+    assert not questions(second), "Необязательные вопросы не задаются повторно"
+    third = chat(state=second["state"], action={"type": "skip_question", "question_id": "q_visa"})
+    assert third["state"]["pending_questions"] == []
+
+
+@pytest.mark.parametrize("text", ["один ребёнок 8 лет", "ребёнку один год", "нужен один номер"])
+def test_one_referring_to_child_or_room_does_not_change_adults(text):
+    assert "adults" not in rules.parse_text(text)
+
+
+@pytest.mark.parametrize("text", ["еду одна", "я один", "один взрослый", "один"])
+def test_explicit_solo_still_sets_adults(text):
+    assert rules.parse_text(text)["adults"] == 1
+
+
+@pytest.mark.parametrize("text,count", [("два ребёнка", 2), ("двое детей", 2), ("три ребёнка", 3), ("четверо детей", 4)])
+def test_children_count_nominative_and_collective_forms(text, count):
+    assert rules.parse_text(text)["kids_unknown"] == count
+
+
+def test_partial_ages_in_plain_messages_preserve_family():
+    result = chat("к морю в ноябре из Москвы на неделю вдвоём, двое детей")
+    assert result["state"]["brief"]["kids_unknown"] == 2
+    for text, ages, unknown in [("ребёнку 5 лет", [5], 1), ("8", [5, 8], 0)]:
+        result = chat(text, state=result["state"])
+        brief = result["state"]["brief"]
+        assert brief["adults"] == 2 and brief["sources"]["adults"] == "user"
+        assert brief["children_ages"] == ages and brief["kids_unknown"] == unknown
+    result = chat("один ребёнок 8 лет", state=result["state"])
+    assert result["state"]["brief"]["adults"] == 2
+
+
+@pytest.mark.parametrize("text,ages", [("один", [1]), ("5 лет", [5]), ("один год", [1]),
+    ("5 и 8 лет", [5, 8]), ("пять и восемь лет", [5, 8]), ("7 и 9", [7, 9])])
+def test_short_age_message_uses_the_pending_question_context(text, ages):
+    first = chat("к морю в ноябре из Москвы на неделю вдвоём, двое детей")
+    response = chat(text, state=first["state"])
+    brief = response["state"]["brief"]
+    assert brief["adults"] == 2 and brief["children_ages"] == ages
+    assert brief["kids_unknown"] == 2-len(ages)
+
+
+@pytest.mark.parametrize("text,nights", [("на 10 дней", 9), ("на три дня", 2), ("на 10 ночей", 10), ("на 5 суток", 5)])
+def test_days_and_nights_have_distinct_duration(text, nights):
+    assert rules.parse_text(text)["nights"] == nights
+    assert "nights" not in rules.parse_text("на два дня позже")
+
+
 def test_free_text_changes_only_question_field():
     first = chat("хочу отдохнуть")
     result = chat(state=first["state"], action={"type": "answer_question", "question_id": "q_origin", "free_text": "из Казани в июле на 10 ночей вдвоём"})
@@ -143,6 +198,19 @@ def segment(mode, price, duration, hour=9):
     start = datetime(2040, 11, 12, hour)
     return {"kind": mode, "price_rub": price, "duration_min": duration,
             "depart_at": start.isoformat(), "arrive_at": (start + timedelta(minutes=duration)).isoformat()}
+
+
+def test_actual_transport_legs_respect_user_time_limit():
+    brief = {"nights": 7, "max_travel_hours": 4, "sources": {"max_travel_hours": "user"}}
+    plane, train = segment("flight", 10000, 120), segment("train", 5280, 720)
+    def back(out):
+        return {**out, **{key: (datetime.fromisoformat(out[key])+timedelta(days=7)).isoformat()
+                         for key in ("depart_at", "arrive_at")}}
+    assert transport.pick_transport((plane, back(plane)), (train, back(train)), brief) == ["flight"]
+    pairs = transport.allowed_legs({"outbound": [plane, train], "return": [back(plane), back(train)]}, brief)
+    assert pairs and all(out["kind"] == "flight" for out, _ in pairs)
+    assert transport.pick_transport(None, (train, back(train)), {**brief, "transport_mode": "train"}) == []
+    assert transport.pick_transport(segment("flight", 5000, 300), None, brief) == []
 
 
 @pytest.mark.parametrize("train_price,minutes,nights,hour,expected", [

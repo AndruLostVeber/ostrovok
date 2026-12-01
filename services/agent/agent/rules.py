@@ -42,6 +42,8 @@ ORIGIN_NAMES = {code: name for code, name, _ in ORIGIN_TABLE}
 POPULAR_ORIGINS = ["MOW", "LED", "SVX", "KZN", "OVB", "AER"]  # варианты на карточке вопроса, остальные — текстом
 WORD_NUM = {"один": 1, "одну": 1, "два": 2, "две": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6,
             "семь": 7, "восемь": 8, "девять": 9, "десять": 10, "двое": 2, "трое": 3, "четверо": 4}
+CHILD_NUM = {**WORD_NUM, "одна": 1, "одного": 1, "двумя": 2, "двух": 2,
+             "тремя": 3, "трех": 3, "четырьмя": 4, "четырех": 4}
 REQUIRED = ["origin_city", "where", "month", "nights", "adults", "children_ages"]
 PLACE_INTERESTS = {"romantic", "nightlife", "diving", "quiet", "shopping", "food", "culture", "nature"}
 
@@ -70,9 +72,9 @@ def parse_text(text: str) -> dict:
             patch["origin_city"] = code
             break
 
-    if m := re.search(r"(\d+|\w+)\s*(ноч|дн|день|дней|суток)", t):
+    if m := re.search(r"(\d+|\w+)\s*(ноч\w*|дн\w*|день|суток)", t):
         if (n := _num(m.group(1))) and "позже" not in t and "раньше" not in t:
-            patch["nights"] = n
+            patch["nights"] = max(1, n-1) if m.group(2).startswith(("дн", "день")) else n
     if re.search(r"\bнедел[юяиь]", t):  # «на неделю», «неделя», «недельку»
         patch["nights"] = 7
     if re.search(r"на\s+две\s+недел|на\s+2\s+недел", t):
@@ -89,12 +91,13 @@ def parse_text(text: str) -> dict:
             ages = [WORD_NUM[a] for group in groups for a in re.findall(rf"\b(?:{number})\b", group)]
         patch["children_ages"] = ages
         count = 1
-        if m := re.search(r"(?:с\s+)?(двумя|тремя|четырьмя|двух|трех|четырех|\d+)\s+(?:дет|ребен)", t):
-            count = {"двумя": 2, "двух": 2, "тремя": 3, "трех": 3, "четырьмя": 4, "четырех": 4}.get(m.group(1), _num(m.group(1))) or 1
+        if m := re.search(rf"\b({'|'.join(CHILD_NUM)}|\d+)\s+(?:дет|ребен)", t):
+            count = int(m.group(1)) if m.group(1).isdigit() else CHILD_NUM[m.group(1)]
         patch["kids_unknown"] = max(0, count - len(ages))
     if re.search(r"без\s+дет|детей\s+нет|нет\s+детей|только\s+взросл", t):
         patch["children_ages"], patch["kids_unknown"] = [], 0
-    if re.search(r"\bодин\b|\bодна\b|соло|в одиночку", t):
+    if re.fullmatch(r"\s*(?:один|одна)[.!]?\s*", t) or re.search(
+            r"\bсоло\b|в одиночку|\b(?:я|еду|поеду|лечу|полечу|путешествую|отдыхаю|отдохнуть|поехать)\s+(?:один|одна)\b", t):
         patch["adults"] = 1
     elif re.search(r"вдвоем|с женой|с мужем|с девушкой|с парнем|с подругой|с другом", t):
         patch["adults"] = 2

@@ -8,7 +8,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test:pinned": "node --test tests/trip-pinned.test.mjs"
+    "test:pinned": "node --test tests/trip-pinned.test.mjs",
+    "test:trip": "node --test tests/use-trip.test.mjs tests/bundle-sharing.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/golos-text": "5.3.0",

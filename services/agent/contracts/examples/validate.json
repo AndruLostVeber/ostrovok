@@ -21,8 +21,16 @@
       "duration_min": 258,
       "via": null,
       "layover_min": 0,
+      "source": "synthetic",
       "carrier": "Синтетик Эйр",
-      "booking_url": "https://www.aviasales.ru/search/MOW1611SSH2"
+      "booking_url": "https://www.aviasales.ru/search/MOW1611SSH2",
+      "demo_fields": [
+       "price",
+       "availability",
+       "depart_at",
+       "carrier",
+       "baggage"
+      ]
      }
     },
     {
@@ -56,7 +64,6 @@
       "checkin_time": "14:00",
       "checkout_time": "12:00",
       "kind": "hotel",
-      "website": "http://www.nubian-island.com/",
       "osm_url": "https://www.openstreetmap.org/relation/16741448",
       "source": "osm",
       "price_note": "Отель настоящий (OpenStreetMap), цена и наличие — демо",
@@ -95,8 +102,16 @@
       "duration_min": 251,
       "via": null,
       "layover_min": 0,
+      "source": "synthetic",
       "carrier": "Синтетик Эйр",
-      "booking_url": "https://www.aviasales.ru/search/SSH2311MOW2"
+      "booking_url": "https://www.aviasales.ru/search/SSH2311MOW2",
+      "demo_fields": [
+       "price",
+       "availability",
+       "depart_at",
+       "carrier",
+       "baggage"
+      ]
      }
     }
    ],
@@ -119,8 +134,7 @@
      "Подходит семье — по типу жилья и району"
     ],
     "tradeoffs": [
-     "Невозвратный тариф — дешевле, но деньги не вернуть",
-     "Тариф без багажа"
+     "Невозвратный тариф — дешевле, но деньги не вернуть"
     ],
     "risks": [
      "В отеле в 06:33, заселение с 14:00 — ждать ~7 ч"
@@ -158,14 +172,32 @@
    "destination_scope": null,
    "transport": "included",
    "assumptions": [
-    "adults",
     "budget_rub",
     "max_travel_hours",
+    "min_air_c",
+    "min_sea_c",
     "weights"
    ],
    "missing": [],
-   "sources": {},
-   "asked": [],
+   "sources": {
+    "month": "user",
+    "adults": "user",
+    "children_ages": "user",
+    "trip_type": "user",
+    "kids_unknown": "user",
+    "min_sea_c": "default",
+    "min_air_c": "default",
+    "date_from": "user",
+    "budget_rub": "default",
+    "max_travel_hours": "inferred",
+    "weights": "inferred",
+    "origin_city": "user",
+    "nights": "user",
+    "destination_id": "user"
+   },
+   "asked": [
+    "visa"
+   ],
    "visas": [],
    "transport_mode": "any",
    "kids_unknown": 0,

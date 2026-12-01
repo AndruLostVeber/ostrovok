@@ -6,7 +6,7 @@ import unicodedata
 from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote, parse_qsl
 import yaml
 from common.facts import _decimal, booking_urls, grounded_text, index_facts
 
@@ -92,6 +92,21 @@ def allowed_url(value):
         return False
 
 
+def _url_pii(value):
+    """Проверяем смысл компонентов URL, сохраняя исходную безопасную ссылку."""
+    if re.fullmatch(r'https://(?:www\.)?openstreetmap\.org/(?:node|way|relation)/[1-9]\d*', value):
+        return []  # Числовой ID объекта карты — не телефон или банковская карта.
+    try:
+        parts = urlsplit(value)
+        decoded = [value, unquote(parts.path), unquote(parts.fragment)]
+        for parameters in (parts.query, parts.fragment, parts.fragment.partition('?')[2]):
+            for key, item in parse_qsl(parameters, keep_blank_values=True):
+                decoded.extend((key, item, unquote(key), unquote(item)))
+        return sorted({label for part in decoded for label in mask(part)[1]})
+    except ValueError:
+        return []  # Некорректный URL независимо отвергает allowed_url.
+
+
 def plain_text(value):
     """Теги и Markdown превращаются в текст; машинные ID с подчёркиваниями сохраняются."""
     class Parser(HTMLParser):
@@ -129,7 +144,7 @@ def clean_text(value):
     text,_ = mask(normalize(plain_text(normalize(value))))
     def url(match):
         value = match.group().rstrip('.,);')
-        return match.group() if allowed_url(value) else '[ссылка удалена]'
+        return match.group() if allowed_url(value) and not _url_pii(value) else '[ссылка удалена]'
     return re.sub(r'(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>"\]]+',url,text,flags=re.I)
 
 
@@ -138,8 +153,7 @@ def clean_tree(value,key=''):
         if (key.endswith(('url','link')) or key=='website') and value:
             url=normalize(value)
             # URL — структурное поле; разметка не должна менять параметры ссылки.
-            osm_resource = re.fullmatch(r'https://(?:www\.)?openstreetmap\.org/(?:node|way|relation)/[1-9]\d*',url)
-            return url if allowed_url(url) and (osm_resource or not mask(url)[1]) else None
+            return url if allowed_url(url) and not _url_pii(url) else None
         return clean_text(value)
     if isinstance(value,list):
         return [clean_tree(item,key) for item in value]
@@ -152,6 +166,8 @@ def input_verdict(text):
     started = time.perf_counter()
     normalized = normalize(plain_text(normalize(text)))
     sanitized,labels = mask(normalized)
+    for match in re.finditer(r'(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>"\]]+', normalized, flags=re.I):
+        labels.extend(_url_pii(match.group().rstrip('.,);')))
     rules = ['pii:'+label for label in sorted(set(labels))]
     variants = injection_variants(normalized)
     injection = any(re.search(pattern,folded,re.S) for pattern in policy()['injection_patterns'] for folded in variants)

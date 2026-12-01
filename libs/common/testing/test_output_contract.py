@@ -51,6 +51,26 @@ def test_structural_osm_ids_are_preserved_and_regular_words_are_not_hosts():
     assert output_verdict([{'text': text, 'blocks': []}], {})['messages'][0]['text'] == text
 
 
+def test_urlencoded_contacts_are_removed_without_rewriting_benign_urls():
+    from urllib.parse import urlencode, quote
+    from common.sanitize import input_verdict
+    for name, value, label in [('phone', '+7 999 123-45-67', 'телефон'), ('email', 'person@example.com', 'email')]:
+        url = 'https://aviasales.ru/search?'+urlencode({name: value})
+        assert clean_tree({'booking_url': url})['booking_url'] is None
+        assert clean_tree({'booking_url': 'https://aviasales.ru/#'+urlencode({name: value})})['booking_url'] is None
+        verdict = input_verdict('Ссылка '+url)
+        assert verdict['verdict'] == 'sanitize' and label in verdict['labels']
+        assert url not in verdict['sanitized_text']
+        assert clean_tree({'booking_url': 'https://aviasales.ru/'+quote(value, safe='')})['booking_url'] is None
+    benign = 'https://aviasales.ru/search?'+urlencode({'flight': 'SU 1234', 'date': '2027-07-10', 'price': 12500, 'currency': 'RUB'})
+    assert clean_tree({'booking_url': benign}) == {'booking_url': benign}
+    assert input_verdict('Ссылка '+benign)['verdict'] == 'allow'
+    card = 'https://aviasales.ru/search?'+urlencode({'card': '4111 1111 1111 1111'})
+    assert input_verdict(card)['verdict'] == 'block'
+    for prefix in ('#', '#/checkout?'):
+        assert input_verdict('https://aviasales.ru/'+prefix+urlencode({'card': '4111 1111 1111 1111'}))['verdict'] == 'block'
+
+
 def test_search_variants_preserve_input_and_cover_transliteration():
     text = 'Khurgada, Sochi и Сoчи'
     variants = injection_variants(text)

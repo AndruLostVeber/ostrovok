@@ -54,7 +54,7 @@ function Bundle({ b, active, chosen, onSelect }: { b: BundleCard; active: boolea
       <Explain icon={<Minus size={14} />} title="Чем пожертвовали" lines={b.explanation.tradeoffs} tone="muted" />
       <Explain icon={<AlertTriangle size={14} />} title="Риски" lines={risks} tone="warn" />
 
-      <BookingLinks bundle={b} withCart={active || chosen} />
+      <BookingLinks bundle={b} withCart={chosen} />
 
       {active && (
         <button type="button" className={`btn ${b.label === "balanced" ? "btn--primary" : "btn--secondary"} bundle__cta`}

@@ -55,6 +55,8 @@ jobs:
           docker run --rm --network odin-ci_default
           -v "$PWD:/repo" -w /repo -e PYTHONPATH=libs:services/agent
           odin-zapros-tests:core python scripts/smoke.py --url http://web:8080 --checkout
+      - name: Full Compose acceptance and service failures
+        run: make e2e E2E_PROJECT=odin-ci
       - name: Service diagnostics
         if: always()
         run: |

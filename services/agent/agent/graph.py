@@ -147,6 +147,17 @@ def _children_answer(brief: dict, patch: dict, text: str) -> dict:
     return {"children_ages": list(known), "kids_unknown": max(unknown, patch.get("kids_unknown", 0) - len(known))}
 
 
+def _age_list(text: str) -> list[int]:
+    """Краткий ответ на вопрос о возрасте; произвольные числа из фразы не берём."""
+    token = rf"(?:\d{{1,2}}|{'|'.join(rules.WORD_NUM)})"
+    match = re.fullmatch(rf"\s*({token}(?:\s*(?:,|и)\s*{token})*)\s*(?:лет|года?)?[.!]?\s*",
+                         text.lower().replace("ё", "е"))
+    if not match:
+        return []
+    ages = [rules._num(value) for value in re.findall(token, match.group(1))]
+    return ages if all(age is not None and 0 <= age < 18 for age in ages) else []
+
+
 CHEAPER_K = 0.85  # «подешевле» — потолок на 15 % ниже оптимального варианта на экране (или бюджета)
 
 
@@ -191,6 +202,13 @@ async def apply_event(gs: GraphState) -> GraphState:
         gs["trace"].append(res.trace)
         gs["notes"] += res.notes
         patch = dict(res.patch)
+        if "q_children" in st.get("pending_questions", []) and brief.get("kids_unknown"):
+            child_patch = {k: patch[k] for k in ("children_ages", "kids_unknown") if k in patch}
+            if ages := _age_list(text):
+                child_patch = {"children_ages": ages, "kids_unknown": 0}
+                patch.pop("adults", None)  # «один» здесь — возраст, а не одиночная поездка.
+            if child_patch:
+                patch.update(_children_answer(brief, child_patch, text))
         redirect = bool(res.change_destination or res.exclude)
         picked = _match_destination(res.destination or text, st.get("destinations", []))
         if redirect:
@@ -286,7 +304,7 @@ async def apply_event(gs: GraphState) -> GraphState:
                     if number := rules._num(text.lower().strip()):
                         patch = {slot: number}
                 if slot == "children_ages" and not patch.get("children_ages"):
-                    ages = [int(v) for v in re.findall(r"\b\d{1,2}\b", text) if int(v) < 18]
+                    ages = _age_list(text)
                     if ages:
                         patch = {"children_ages": ages, "kids_unknown": max(0, brief.get("kids_unknown", 0) - len(ages))}
                 if slot == "children_ages":
@@ -528,7 +546,8 @@ async def destinations(gs: GraphState) -> GraphState:
 
     async with Tools(gs["trace"]) as tools:
         items, rejected_all, excluded = await search(tools)
-        if not items and "max_travel_hours" in brief["assumptions"]:
+        if (not items and "max_travel_hours" in brief["assumptions"]
+                and brief.get("sources", {}).get("max_travel_hours") != "user"):
             # лимит дороги агент принял сам (дети, пожилые) — он мягкий: снимаем его, а не условия пользователя
             limit = brief["max_travel_hours"]
             brief["max_travel_hours"] = None
@@ -586,6 +605,11 @@ async def destinations(gs: GraphState) -> GraphState:
     shown_before = bool(st.get("destinations"))  # «другие варианты» — только если уже что-то показывали
     cards = [_destination_card(d, items, brief) for d in items]
     st["destinations"], st["stage"] = cards, "destinations"
+    # Необязательные карточки спрашиваем один раз, но ещё не отвеченная остаётся
+    # действительной после первого ответа стопки. Уточнённые обязательные закрываем.
+    st["pending_questions"] = [q for q in st.get("pending_questions", []) if
+        q == "q_budget" and brief.get("budget_rub") is None and "budget_rub" not in brief.get("sources", {}) or
+        q == "q_visa" and not brief.get("visas") and "visa_free_only" not in brief.get("sources", {})]
     gs["next"] = "end"
     rejected = [{"destination_id": r["destination_id"], "city": r["city"], "reason": r["reason"]} for r in rejected_all]
     blocks = [_brief_chips(brief), *({"type": "notice", "level": "info", "text": n} for n in notes)]
@@ -593,7 +617,9 @@ async def destinations(gs: GraphState) -> GraphState:
         text = (f"Вот другие варианты на {rules.MONTH_TITLES[brief['month']].lower()}." if excluded and shown_before
                 else f"Вот куда стоит поехать в {month_in}.") + " Выберите направление — соберу варианты с дорогой и отелем."
         blocks.append({"type": "destination_cards", "items": cards, "rejected": rejected})
-        blocks.extend(_optional_questions(brief, eligible_items))
+        optional = _optional_questions(brief, eligible_items)
+        blocks.extend(optional)
+        st["pending_questions"] = list(dict.fromkeys([*st["pending_questions"], *[q["question_id"] for q in optional]]))
     else:
         text = "Под все условия ничего не нашлось. Можно ослабить фильтры — например, порог температуры воды."
         if scoped:
@@ -1061,11 +1087,27 @@ def _days(n: int) -> str:
 
 async def options(gs: GraphState) -> GraphState:
     st = gs["state"]
+    st["pending_questions"] = []
     brief = st["brief"]
     dest_id = brief["destination_id"]
     notes: list[dict] = []
     async with Tools(gs["trace"]) as tools:
         combos = await _combos_for(tools, brief, brief["date_from"])
+        if (not combos and not _hotel_only(brief) and brief.get("max_travel_hours")
+                and "max_travel_hours" in brief["assumptions"]
+                and brief.get("sources", {}).get("max_travel_hours") != "user"):
+            # Карточка направления может оценивать перелёт, а человек выбрать
+            # поезд. Сначала ищем короткую дорогу, затем ослабляем только своё
+            # допущение, если реальные плечи не дали ни одного пакета.
+            limit = brief["max_travel_hours"]
+            relaxed = await _combos_for(tools, dict(brief, max_travel_hours=None), brief["date_from"])
+            if relaxed:
+                combos = relaxed
+                brief["max_travel_hours"] = None
+                brief["assumptions"] = [a for a in brief["assumptions"] if a != "max_travel_hours"]
+                notes.append({"type": "notice", "level": "info",
+                              "text": f"Старался подобрать дорогу до {limit:.0f} ч, но таких состыкованных "
+                                      "вариантов нет — снял своё допущение и показываю более долгую дорогу."})
         started = time.perf_counter()
         picks = pick_bundles(combos, brief) if combos else None
         fit = None

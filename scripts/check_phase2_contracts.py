@@ -12,4 +12,4 @@ expected = manifest['files']
 changed = sorted(name for name in set(actual)|set(expected) if actual.get(name)!=expected.get(name))
 if changed:
     raise SystemExit('Общий контракт изменён без координатора: '+', '.join(changed))
-print('Фаза 2: proto, JSON Schema и libs/common соответствуют замороженному контракту.')
+print(manifest['contract']+': proto, JSON Schema и libs/common соответствуют контракту координатора.')

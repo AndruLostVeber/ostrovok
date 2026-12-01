@@ -1,5 +1,5 @@
 <mxfile host="Electron" pages="4">
-  <diagram id="target" name="01 · Целевая архитектура — для согласования">
+  <diagram id="target" name="01 · Целевая архитектура — фаза 3">
     <mxGraphModel dx="1664" dy="1220" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3400" pageHeight="2600" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -7,7 +7,7 @@
         <mxCell id="title" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;strokeColor=#425564;strokeWidth=1.5;fontSize=20;spacing=14;fillColor=none;strokeColor=none;align=left;verticalAlign=top;spacing=10;" value="&lt;div style=&quot;font-size:40px;line-height:1.2;&quot;&gt;&lt;b&gt;О!дин запрос — целевая архитектура&lt;/b&gt;&lt;/div&gt;" vertex="1">
           <mxGeometry height="70" width="3280" x="60" y="25" as="geometry" />
         </mxCell>
-        <mxCell id="subtitle" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;strokeColor=#425564;strokeWidth=1.5;fontSize=20;spacing=14;fillColor=none;strokeColor=none;align=left;verticalAlign=top;spacing=10;" value="&lt;div style=&quot;font-size:21px;line-height:1.4;&quot;&gt;ЦЕЛЕВАЯ СХЕМА ДЛЯ СОГЛАСОВАНИЯ · 7 прикладных сервисов + PostgreSQL + Redis · gRPC внутри, REST / SSE / MCP снаружи · гварды входа и выхода на каждом ходе&lt;/div&gt;" vertex="1">
+        <mxCell id="subtitle" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;strokeColor=#425564;strokeWidth=1.5;fontSize=20;spacing=14;fillColor=none;strokeColor=none;align=left;verticalAlign=top;spacing=10;" value="&lt;div style=&quot;font-size:21px;line-height:1.4;&quot;&gt;ФАЗА 3 В ОТДЕЛЬНОЙ ВЕТКЕ · 7 прикладных сервисов + PostgreSQL + Redis · gRPC внутри · REST / SSE / MCP только Gateway&lt;/div&gt;" vertex="1">
           <mxGeometry height="45" width="3280" x="60" y="95" as="geometry" />
         </mxCell>
         <mxCell id="user" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;strokeColor=#425564;strokeWidth=1.5;fontSize=20;spacing=14;fillColor=white;align=center;verticalAlign=middle;" value="&lt;div style=&quot;font-size:23px;line-height:1.25;&quot;&gt;&lt;b&gt;Путешественник · браузер&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:19px;line-height:1.35;margin-top:8px;&quot;&gt;Сообщения, клики по карточкам, корзина&lt;/div&gt;" vertex="1">
@@ -94,7 +94,7 @@
         <mxCell id="provider" parent="providers" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;strokeColor=#425564;strokeWidth=1.5;fontSize=20;spacing=14;fillColor=#F0E8F6;align=center;verticalAlign=middle;" value="&lt;div style=&quot;font-size:23px;line-height:1.25;&quot;&gt;&lt;b&gt;GigaChat / OpenAI API&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:19px;line-height:1.35;margin-top:8px;&quot;&gt;Провайдер по конфигурации&lt;br&gt;без ключа — правила&lt;/div&gt;" vertex="1">
           <mxGeometry height="270" width="410" x="30" y="80" as="geometry" />
         </mxCell>
-        <mxCell id="e01" edge="1" parent="1" source="user" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#355F82;jumpStyle=arc;jumpSize=12;fontFamily=Arial;fontSize=17;fontColor=#26313B;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" target="web" value="&lt;b&gt;01&lt;/b&gt; · HTTPS">
+        <mxCell id="e01" edge="1" parent="1" source="user" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#355F82;jumpStyle=arc;jumpSize=12;fontFamily=Arial;fontSize=17;fontColor=#26313B;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" target="web" value="&lt;b&gt;01&lt;/b&gt; · HTTP(S)">
           <mxGeometry relative="1" x="-0.55" as="geometry">
             <mxPoint x="60" as="offset" />
           </mxGeometry>
@@ -506,7 +506,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="current" name="04 · Текущая архитектура — bceed1a (как есть)">
+  <diagram id="current" name="04 · Исходная архитектура — bceed1a (история)">
     <mxGraphModel dx="1800" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3200" pageHeight="2250" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -729,7 +729,7 @@
         <mxCell id="e_14_label" parent="1" value="&lt;div style=&quot;font-size:18px;line-height:1.35;&quot;&gt;11 · Записать JSON&lt;/div&gt;" vertex="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;fillColor=#F4EDF9;strokeColor=#425564;strokeWidth=1.5;fontSize=18;align=center;verticalAlign=middle;spacing=18;strokeColor=none;">
           <mxGeometry x="2380" y="1350" width="250" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="current_notes" parent="1" value="&lt;div style=&quot;font-size:25px;line-height:1.25;&quot;&gt;&lt;b&gt;Как устроено сейчас&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:21px;line-height:1.35;margin-top:10px;&quot;&gt;• Внешний порт открыт только у web.&lt;br&gt;• Backend владеет сессиями, состоянием и заказами.&lt;br&gt;• HTTP-вход агента и MCP-вход планировщика используют один граф.&lt;br&gt;• Данные поставщиков возвращаются через Travel; строгий путь «сначала в БД» ещё не введён.&lt;br&gt;• У демо-полей и синтетики есть отдельные пометки.&lt;/div&gt;" vertex="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;fillColor=none;strokeColor=#425564;strokeWidth=1.5;fontSize=21;align=left;verticalAlign=middle;spacing=12;strokeColor=none;">
+        <mxCell id="current_notes" parent="1" value="&lt;div style=&quot;font-size:25px;line-height:1.25;&quot;&gt;&lt;b&gt;Как устроено в исходном bceed1a&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:21px;line-height:1.35;margin-top:10px;&quot;&gt;• Внешний порт открыт только у web.&lt;br&gt;• Backend владеет сессиями, состоянием и заказами.&lt;br&gt;• HTTP-вход агента и MCP-вход планировщика используют один граф.&lt;br&gt;• Данные поставщиков возвращаются через Travel; строгий путь «сначала в БД» ещё не введён.&lt;br&gt;• У демо-полей и синтетики есть отдельные пометки.&lt;/div&gt;" vertex="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;fillColor=none;strokeColor=#425564;strokeWidth=1.5;fontSize=21;align=left;verticalAlign=middle;spacing=12;strokeColor=none;">
           <mxGeometry x="650" y="430" width="600" height="430" as="geometry" />
         </mxCell>
         <mxCell id="legend" parent="1" value="&lt;div style=&quot;font-size:20px;line-height:1.35;&quot;&gt;Обозначения: сплошные стрелки — вызовы во время работы; пунктир — предварительная сборка данных. Четыре контейнера. PostgreSQL, Redis, отдельные LLM и Memory пока не реализованы.&lt;/div&gt;" vertex="1" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Arial;fontColor=#26313B;fillColor=none;strokeColor=#425564;strokeWidth=1.5;fontSize=20;align=left;verticalAlign=middle;spacing=12;strokeColor=none;">

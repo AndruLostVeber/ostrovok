@@ -1,19 +1,20 @@
-Основной транспорт — `api/proto/agent.proto`, примеры записываются через gRPC. HTTP ниже оставлен на время перехода при `TRANSPORT=http`.
+Транспорт — `api/proto/agent.proto`; HTTP-вход агента удалён. Примеры записываются через настоящий gRPC.
 
 # Формат входа и выхода агента
 
 Схема — [`api/agent.yaml`](../../../api/agent.yaml), общие сущности — [`api/openapi.yaml`](../../../api/openapi.yaml). Pydantic-зеркало — [`services/agent/agent/schemas.py`](../agent/schemas.py).
 
-Агент **без состояния**: на каждый ход получает событие и текущее состояние поездки, возвращает новые сообщения, новое состояние и трассу шагов. Хранит всё бэкенд.
+Агент **без состояния**: получает событие и состояние поездки, возвращает шаги и один итог.
+Gateway хранит состояние, проверяет итог гвардами и назначает новую версию.
+`api/agent.yaml` описывает развёрнутые JSON-примеры для проверки, wire-контракт — proto.
 
 ```
-POST /agent/turn
-вход:  { session_id, event: {kind: start|message|action, text?, action?}, state: TripState, history[], profile{} }
-выход: { messages: [{text, blocks[]}], state: TripState, trace: [TraceStep], llm_mode }
+Agent.TurnStream(TurnRequest)
+вход: session_id, user_id, state_version, state_json, event_json, context_json, schema_version
+поток: Step* → Final {state_json, messages_json, trace_json, llm_mode, schema_version}
 
-POST /agent/validate
-вход:  { bundle: BundleCard, brief: TripBrief }
-выход: { ok, checks: [ConnectionCheck] }
+Agent.Validate(ValidateRequest {state_json, schema_version})
+выход: {ok, problems[], checks_json}
 ```
 
 Блоки сообщений (`blocks[].type`):
@@ -40,14 +41,15 @@ POST /agent/validate
 - `turn_select_bundle.json` — выбор пакета, стадия `cart`
 - `validate.json` — проверка состыковок перед оплатой
 
-Перезаписать после правок агента (`make dev` должен быть запущен):
+Перезаписать после правок агента (обычный Compose должен быть запущен):
 
 ```bash
-python services/agent/scripts/record_examples.py
+make examples
 ```
 
-Скрипт заодно копирует ходы в `services/gateway/app/mocks/` — оттуда отвечает мок-агент бэкенда. Проверить соответствие схемам:
+Для другого проекта: `make examples COMPOSE_PROJECT_NAME=odin-e2e`. Скрипт также копирует
+ходы в `services/gateway/app/mocks/` для явного `AGENT_MODE=mock`. Проверить схемы:
 
 ```bash
-python scripts/check_contracts.py
+make contracts
 ```

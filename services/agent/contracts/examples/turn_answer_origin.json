@@ -45,17 +45,30 @@
     "destination_scope": null,
     "transport": "included",
     "assumptions": [
-     "adults",
      "budget_rub",
      "date_from",
      "max_travel_hours",
+     "min_air_c",
+     "min_sea_c",
      "weights"
     ],
     "missing": [
      "origin_city",
      "nights"
     ],
-    "sources": {},
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred"
+    },
     "asked": [],
     "visas": [],
     "transport_mode": "any",
@@ -71,7 +84,32 @@
    ],
    "order_id": null,
    "auto_pick": null,
-   "summary": {}
+   "summary": {
+    "transport": "any",
+    "place": "beach",
+    "date_from": "2026-11-14",
+    "date_to": null,
+    "nights": null,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "budget_rub": 170000,
+    "visas": [],
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred"
+    }
+   }
   },
   "history": [
    {
@@ -80,7 +118,7 @@
    },
    {
     "role": "user",
-    "text": "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет"
+    "text": "Хочу к тёплому морю в ноябре, недорого, двое взрослых с ребёнком 5 лет"
    },
    {
     "role": "agent",
@@ -123,16 +161,30 @@
     "destination_scope": null,
     "transport": "included",
     "assumptions": [
-     "adults",
      "budget_rub",
      "date_from",
      "max_travel_hours",
+     "min_air_c",
+     "min_sea_c",
      "weights"
     ],
     "missing": [
      "nights"
     ],
-    "sources": {},
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred",
+     "origin_city": "user"
+    },
     "asked": [],
     "visas": [],
     "transport_mode": "any",
@@ -147,7 +199,33 @@
    ],
    "order_id": null,
    "auto_pick": null,
-   "summary": {}
+   "summary": {
+    "transport": "any",
+    "place": "beach",
+    "date_from": "2026-11-14",
+    "date_to": null,
+    "nights": null,
+    "adults": 2,
+    "children_ages": [
+     5
+    ],
+    "budget_rub": 170000,
+    "visas": [],
+    "sources": {
+     "month": "user",
+     "adults": "user",
+     "children_ages": "user",
+     "trip_type": "user",
+     "kids_unknown": "user",
+     "min_sea_c": "default",
+     "min_air_c": "default",
+     "date_from": "default",
+     "budget_rub": "default",
+     "max_travel_hours": "inferred",
+     "weights": "inferred",
+     "origin_city": "user"
+    }
+   }
   },
   "messages": [
    {
@@ -159,37 +237,44 @@
        {
         "slot": "trip_type",
         "label": "Пляж: вода от 24°, воздух от 25°",
-        "assumed": false
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "month",
         "label": "Ноябрь",
-        "assumed": false
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "date_from",
         "label": "Вылет 14.11",
-        "assumed": true
+        "assumed": true,
+        "source": "default"
        },
        {
         "slot": "origin_city",
         "label": "Из: Москва",
-        "assumed": false
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "travellers",
         "label": "2 взр. + дети: 5 лет",
-        "assumed": true
+        "assumed": false,
+        "source": "user"
        },
        {
         "slot": "budget_rub",
         "label": "До 170 000 ₽",
-        "assumed": true
+        "assumed": true,
+        "source": "default"
        },
        {
         "slot": "max_travel_hours",
         "label": "Дорога до 8 ч",
-        "assumed": true
+        "assumed": true,
+        "source": "inferred"
        }
       ]
      },
