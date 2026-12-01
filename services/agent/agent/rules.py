@@ -41,8 +41,9 @@ ORIGINS = {stem: code for code, _, stem in ORIGIN_TABLE}
 ORIGIN_NAMES = {code: name for code, name, _ in ORIGIN_TABLE}
 POPULAR_ORIGINS = ["MOW", "LED", "SVX", "KZN", "OVB", "AER"]  # варианты на карточке вопроса, остальные — текстом
 WORD_NUM = {"один": 1, "одну": 1, "два": 2, "две": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6,
-            "семь": 7, "десять": 10}
-REQUIRED = ["origin_city", "month", "nights"]
+            "семь": 7, "восемь": 8, "девять": 9, "десять": 10, "двое": 2, "трое": 3, "четверо": 4}
+REQUIRED = ["origin_city", "where", "month", "nights", "adults", "children_ages"]
+PLACE_INTERESTS = {"romantic", "nightlife", "diving", "quiet", "shopping", "food", "culture", "nature"}
 
 
 def _num(token: str) -> int | None:
@@ -82,13 +83,28 @@ def parse_text(text: str) -> dict:
     if re.search(r"ребен|ребён|\bдет(и|ьми|ей)\b|сын|доч|малыш", t):
         ages = [int(a) for m in re.finditer(r"((?:\d{1,2}\s*(?:,|и)\s*)*\d{1,2})\s*(?:лет|год)", t)
                 for a in re.findall(r"\d{1,2}", m.group(1)) if int(a) < 18]  # «3 и 9 лет» → [3, 9]
-        patch["children_ages"] = ages or [7]
+        if not ages:
+            number = "|".join(WORD_NUM)
+            groups = re.findall(rf"((?:(?:{number})\s*(?:,|и)\s*)*(?:{number}))\s*(?:лет|год)", t)
+            ages = [WORD_NUM[a] for group in groups for a in re.findall(rf"\b(?:{number})\b", group)]
+        patch["children_ages"] = ages
+        count = 1
+        if m := re.search(r"(?:с\s+)?(двумя|тремя|четырьмя|двух|трех|четырех|\d+)\s+(?:дет|ребен)", t):
+            count = {"двумя": 2, "двух": 2, "тремя": 3, "трех": 3, "четырьмя": 4, "четырех": 4}.get(m.group(1), _num(m.group(1))) or 1
+        patch["kids_unknown"] = max(0, count - len(ages))
+    if re.search(r"без\s+дет|детей\s+нет|нет\s+детей|только\s+взросл", t):
+        patch["children_ages"], patch["kids_unknown"] = [], 0
     if re.search(r"\bодин\b|\bодна\b|соло|в одиночку", t):
         patch["adults"] = 1
     elif re.search(r"вдвоем|с женой|с мужем|с девушкой|с парнем|с подругой|с другом", t):
         patch["adults"] = 2
     elif "втроем" in t:
         patch["adults"] = 3
+    if m := re.search(r"(\d+|один|два|двое|три|трое|четыре)\s+взросл", t):
+        patch["adults"] = {"двое": 2, "трое": 3}.get(m.group(1), _num(m.group(1))) or 2
+    if re.search(r"медов\w*\s+месяц", t) and "adults" not in patch:
+        patch["adults"] = 2
+        patch["inferred"] = ["adults"]
     if re.search(r"собак|кошк|\bпес\b|питом", t):
         patch["pets"] = True
 
@@ -113,6 +129,19 @@ def parse_text(text: str) -> dict:
         patch["max_travel_hours"] = int(m.group(1))
     if "без виз" in t:
         patch["visa_free_only"] = True
+    held = []
+    if re.search(r"(?:есть|имеется|действующ|открыт|с\s+визой).*шенген|шенген.*(?:есть|действует|открыт)", t):
+        held.append("schengen")
+    if re.search(r"(?:есть|имеется|действующ|открыт).*виз.*(?:сша|америк)", t):
+        held.append("us")
+    if re.search(r"(?:есть|имеется|действующ|открыт).*виз.*(?:британ|англи)", t):
+        held.append("uk")
+    if held or re.search(r"виз\w*\s+нет|нет\s+виз", t):
+        patch["visas"] = held
+    if re.search(r"поезд(?:ом|е)?\b|не\s+люблю\s+летать|без\s+самолет", t):
+        patch["transport_mode"] = "train"
+    elif re.search(r"самолет(?:ом)?\b|только\s+перелет", t):
+        patch["transport_mode"] = "flight"
     if HOTEL_ONLY.search(t):
         patch["transport"] = "none"
     patch.update(parse_dates(t))
@@ -204,7 +233,7 @@ def parse_redirect(text: str) -> dict:
     # «хочу в турцию», «на красное море» — с маленькой буквы это только догадка: узел направлений возьмёт её,
     # если она совпала с каталогом целиком, и промолчит, если нет («в отпуск», «на неделю»)
     elif m := re.search(rf"(?:^|\s)(?:во?|на)\s+([а-яё-]{{4,}}(?:\s+{GEO_NOUN})?)", t):
-        if not m.group(1).startswith(tuple(MONTHS)):
+        if not m.group(1).startswith((*MONTHS, "отпуск", "недел", "отдых", "путешеств", "выходн")):
             out["place_guess"] = m.group(1)
     return out
 
@@ -247,5 +276,13 @@ def default_date_from(month: int, today: date | None = None) -> str:
 
 
 def missing_slots(brief: dict) -> list[str]:
-    hotel_only = brief.get("transport") == "none"  # без дороги город вылета не нужен
-    return [slot for slot in REQUIRED if not brief.get(slot) and not (hotel_only and slot == "origin_city")]
+    """Служебные дефолты состава не заменяют ответ путешественника."""
+    hotel_only = brief.get("transport") == "none"
+    sources = brief.get("sources") or {}
+    where = any(brief.get(k) for k in ("destination_scope", "wanted_destination", "place_guess", "destination_id")) or \
+        brief.get("trip_type", "any") != "any" or "trip_type" in sources or \
+        bool(PLACE_INTERESTS & set(brief.get("interests") or [])) or bool(brief.get("excluded_destinations"))
+    filled = {"origin_city": hotel_only or bool(brief.get("origin_city")), "where": where,
+              "month": bool(brief.get("month")), "nights": bool(brief.get("nights")),
+              "adults": "adults" in sources, "children_ages": not brief.get("kids_unknown", 0)}
+    return [slot for slot in REQUIRED if not filled[slot]]
