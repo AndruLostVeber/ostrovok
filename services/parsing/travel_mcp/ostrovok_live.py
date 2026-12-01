@@ -1,23 +1,14 @@
-"""Живые цены отелей Островка без ключа: та же выдача, что сайт показывает на странице города.
-
-ostrovok.ru/api/site/multicomplete.json — регион города (один раз, навсегда в PostgreSQL);
-ostrovok.ru/hotel/search/v2/site/serp — первая страница выдачи на даты и состав гостей: отель,
-звёзды, рейтинг, расстояние до пляжа, самый дешёвый тариф с питанием, условиями отмены и ценой за весь срок.
-Эндпоинты публичные, но не документированы — могут поменяться; тогда работают OSM и генератор.
-
-Один поиск — один запрос, результат в PostgreSQL на 6 часов: повторный запрос и корзина видят
-те же отели и цены. Экран направлений в сеть не ходит (without_waiting): берёт только то, что уже
-в кэше, остальное считает по запасному поставщику, а показанные города дозапрашивает в фоне (prefetch),
-чтобы к выбору направления выдача была готова. Параллельно — не больше WORKERS запросов: на десятке
-одновременных сайт начинает отвечать по 15 секунд. Неудачный ответ не запоминается.
-HOTELS_LIVE=off — не ходить в сеть (тесты, офлайн-демо).
+"""Архивный парсер сайта Ostrovok: production enabled=False независимо от env.
+Недокументированные endpoints не входят в разрешённый план источников.
+Unit-fixtures подменяют permission gate и HTTP. search возвращает request_key,
+предложения читаются из PostgreSQL. Никаких обходов CAPTCHA или защиты сайта.
 """
 
 import contextvars
+import time
 import json
 import logging
 import os
-from sqlalchemy.exc import SQLAlchemyError
 import threading
 import urllib.error
 import urllib.parse
@@ -28,7 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import offer_store
+from travel_mcp import offer_store, network
 
 log = logging.getLogger("travel_mcp.ostrovok_live")
 
@@ -63,7 +54,9 @@ def without_waiting():
 
 
 def enabled() -> bool:
-    return os.getenv("HOTELS_LIVE", "off").lower() not in ("off", "0", "false", "no")
+    # Недокументированный endpoint сайта: env не является разрешением на сбор.
+    return False
+
 
 
 def _db(data_dir: Path) -> offer_store.Store | None:
@@ -88,10 +81,10 @@ def _get_json(url: str, body: dict | None = None) -> dict | None:
     req = urllib.request.Request(url, data=data, headers={
         "User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-            return json.loads(resp.read())
+        raw,_ = network.read(req,timeout=4,attempts=3,budget=13.5)
+        return json.loads(raw)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
-        log.info("Островок %s: %s", url.split("?")[0], e)
+        log.info("Островок: %s", type(e).__name__)
         return None
 
 
@@ -230,45 +223,49 @@ def _key(dest_id: str, check_in: str, nights: int, adults: int, children_ages: l
     return f"{dest_id}|{check_in}|{nights}|{adults}|{','.join(map(str, sorted(children_ages)))}"
 
 
-def search(data_dir: Path, dest: dict, check_in: str, nights: int, adults: int,
-           children_ages: list[int]) -> list[dict] | None:
-    """Отели с ценами Островка из памяти, БД или сети. None — живых цен нет, берём следующего поставщика."""
-    key = _key(dest["id"], check_in, nights, adults, children_ages)
+def search(data_dir: Path,dest: dict,check_in: str,nights: int,adults: int,children_ages: list[int]) -> str:
+    """Возвращает только ключ; предложения читает offer_store.read('hotel',key)."""
+    key=_key(dest['id'],check_in,nights,adults,children_ages)
     with _lock:
-        running = _pending.get(key)
+        running=_pending.get(key)
     if running is not None:
-        if _no_wait.get():
-            return None
-        try:
-            return running.result(timeout=TIMEOUT_S)
-        except Exception:  # noqa: BLE001 — фоновый поиск упал или не успел: отвечает следующий поставщик
-            return None
-    return _search(data_dir, dest, check_in, nights, adults, children_ages, key, network=not _no_wait.get())
+        if not _no_wait.get():
+            try:
+                running.result(timeout=TIMEOUT_S)
+            except Exception:
+                pass
+        return key
+    _search(data_dir,dest,check_in,nights,adults,children_ages,key,allow_network=not _no_wait.get())
+    return key
 
 
+@network.bounded(13.5)
 def _search(data_dir: Path, dest: dict, check_in: str, nights: int, adults: int,
-            children_ages: list[int], key: str, network: bool = True) -> list[dict] | None:
+            children_ages: list[int], key: str, allow_network: bool = True) -> list[dict] | None:
+    started=time.monotonic()
     with _lock:
-        conn = _db(data_dir)
-        cached = offer_store.load_offers(conn, key, MAX_AGE_HOURS) if conn else None
-    hotels = None
+        conn=_db(data_dir)
+        cached=offer_store.load_offers(conn,key,MAX_AGE_HOURS) if conn else None
     if cached is not None:
-        hotels = cached[0]
-    elif not network:
+        return cached[0]
+    if not allow_network or not enabled():
         return None
-    elif enabled() and (reg := region(data_dir, dest)):
-        raw = fetch(reg["id"], check_in, nights, adults, children_ages)
-        if raw is not None:
-            hotels = parse(raw, {**dest, "ostrovok_region": reg}, check_in, nights, adults, children_ages)
-            with _lock:
-                if conn:
-                    offer_store.save_offers(conn, key, hotels)
-                    hotels = offer_store.load_offers(conn, key, MAX_AGE_HOURS)[0]
-    if hotels is None and conn is not None and network:
-        offer_store.log_error(conn,"ostrovok","hotel",key)
-    if not hotels:  # сбой или пустая выдача — не «нет отелей»: отвечает OSM или генератор, в следующий раз спросим снова
-        return None
-    return hotels
+    with network.measured() as metrics:
+        reg=region(data_dir,dest)
+        raw=fetch(reg['id'],check_in,nights,adults,children_ages) if reg else None
+    if raw is not None:
+        hotels=parse(raw,{**dest,'ostrovok_region':reg},check_in,nights,adults,children_ages)
+        offer_store.save_offers(conn,key,hotels,attempts=metrics['attempts'],http_code=metrics['http_code'],
+            latency_ms=int((time.monotonic()-started)*1000))
+        cached=offer_store.load_offers(conn,key,MAX_AGE_HOURS)
+        return cached[0] if cached else None
+    if conn is not None:
+        with conn.transaction() as connection:
+            offer_store.record_fetch(connection,'ostrovok','hotel',key,{},'error',
+                attempts=metrics['attempts'],http_code=metrics['http_code'],latency_ms=int((time.monotonic()-started)*1000))
+        old=offer_store.snapshot(conn,'hotel',key)
+        return old[0] if old else None
+    return None
 
 
 def prefetch(data_dir: Path, jobs: list[tuple[dict, str, int, int, list[int]]],
@@ -283,7 +280,7 @@ def prefetch(data_dir: Path, jobs: list[tuple[dict, str, int, int, list[int]]],
             key = _key(job[0]["id"], *job[1:])
             if key in _pending:
                 continue
-            fut = _pool.submit(_search, data_dir, *job, key)
+            fut = _pool.submit(contextvars.copy_context().run,_search,data_dir,*job,key)
             _pending[key] = fut
             started.append((key, fut))
     for key, fut in started:

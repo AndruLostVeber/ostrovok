@@ -5,6 +5,7 @@ from travel_mcp import models
 
 
 def test_empty_calendar_and_failed_request_are_different(tmp_path,monkeypatch):
+    monkeypatch.setattr(aviasales_live,'enabled',lambda:True)
     monkeypatch.setenv('FLIGHTS_LIVE','on')
     calls=[]
     def fetch(*args):

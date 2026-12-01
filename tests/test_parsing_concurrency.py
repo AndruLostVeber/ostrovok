@@ -48,7 +48,7 @@ def test_concurrent_refresh_preserves_link_and_duration(monkeypatch):
             future.result(timeout=5)
         with first.transaction() as c:
             value = c.execute(select(models.offer.c.payload,models.offer.c.booking_url)).one()
-        assert value.payload['link']=='/search/real' and value.booking_url=='/search/real'
+        assert value.payload['link']=='https://www.aviasales.ru/search/real' and value.booking_url=='https://www.aviasales.ru/search/real'
         assert value.payload['duration_min']==120
     finally:
         for store in stores:store.close()

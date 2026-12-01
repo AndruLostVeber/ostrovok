@@ -1,12 +1,13 @@
 """gRPC-инструменты каталога. Блокирующий каталог работает в пуле потоков."""
 import asyncio
 import json
+import time
 from datetime import datetime, timezone
 import grpc
 from common.grpc import SCHEMA_VERSION, serve
 from common.generated import parsing_pb2 as pb, parsing_pb2_grpc as rpc
 from travel_mcp import catalog
-from travel_mcp import offer_store
+from travel_mcp import offer_store, sources, network
 
 METHODS = {"ListOrigins": "list_origins", "SearchDestinations": "search_destinations",
            "SearchTransport": "search_transport", "SearchHotels": "search_hotels",
@@ -18,8 +19,7 @@ def dispatch(method, params):
     if method == "ListOrigins":
         return [{"id": o["id"], "name": o["name"], "tz": o["tz"]} for o in catalog.origins().values()]
     if method == "SourceStats":
-        return {"sources": [{"name": "ostrovok", "live": False}, {"name": "osm", "live": False},
-                            {"name": "synthetic", "live": False}]}
+        return sources.source_stats()
     return getattr(catalog, METHODS[method])(**params)
 
 
@@ -44,15 +44,32 @@ class Service(rpc.ParsingServicer):
             params = json.loads(request.params_json or "{}")
             if not isinstance(params, dict):
                 raise ValueError("параметры должны быть объектом")
-            result = await asyncio.to_thread(dispatch, method, params)
+            if method == "SearchDestinations" and request.visas:
+                supplied = params.get("visas",[])
+                if not isinstance(supplied,list) or any(not isinstance(value,str) for value in supplied):
+                    raise ValueError("visas должен быть списком")
+                params["visas"] = sorted(set(supplied) | set(request.visas))
+            def search():
+                remaining = context.time_remaining()
+                deadline = time.monotonic()+remaining if remaining is not None else None
+                with network.request_scope(deadline),offer_store.source_scope() as used:
+                    if method in {'SearchHotels','SearchTransport','SearchTransfers','SourceStats'}:
+                        result = dispatch(method,params)
+                    else:
+                        store = offer_store.connect(shared=True)
+                        key = offer_store.acquire(store,'seed','catalog',{'method':method,**params},
+                            lambda:[{'value':dispatch(method,params)}])
+                        rows = offer_store.read('catalog',key,store)
+                        result = rows[0]['value'] if rows else None
+                    return result,list(used)
+            result,used = await asyncio.to_thread(search)
         except (TypeError, ValueError, KeyError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "неверные параметры поиска")
-        stamp = datetime.now(timezone.utc).isoformat()
-        names = source_names(result) or {"open_meteo" if method == "GetClimate" else
-            "seed" if method in {"ListOrigins", "GetVisaRule", "SourceStats"} else "synthetic"}
-        return pb.Result(data_json=json.dumps(result, ensure_ascii=False), schema_version=SCHEMA_VERSION,
-            sources_used=[pb.SourceUsed(source=name, live=False, fetched_at=stamp) for name in sorted(names)],
-            fetched_at=stamp)
+        fetched_at = min((row['fetched_at'] for row in used),default=datetime.now(timezone.utc).isoformat())
+        unique = {(r['source'],r['live'],r['stale'],r['fetched_at']):r for r in used}
+        return pb.Result(data_json=json.dumps(result,ensure_ascii=False),schema_version=SCHEMA_VERSION,
+            sources_used=[pb.SourceUsed(**row) for row in unique.values()],fetched_at=fetched_at)
+
 
 
 def handler(name):
@@ -74,7 +91,6 @@ if __name__ == "__main__":
     from pathlib import Path
     from common.db import migrate
     migrate(Path(__file__).resolve().parents[1], 'parsing')
-    store = offer_store.connect()
-    if not offer_store.covered_routes(store):
-        offer_store.load_json(store, catalog.DATA_DIR)
+    store = offer_store.connect(shared=True)
+    offer_store.load_json(store,catalog.DATA_DIR)  # идемпотентно, включая недостающие маршруты
     asyncio.run(serve(rpc.add_ParsingServicer_to_server, Service(), 50052, readiness=lambda: readiness(store)))
