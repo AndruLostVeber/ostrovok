@@ -2,13 +2,13 @@
 
 Имитирует путешественника: отправляет запрос, отвечает на карточки по «персоне» кейса (или первым
 вариантом), выбирает первое направление, при необходимости просит пересборку, берёт «Оптимальный».
-Агент вызывается в процессе через тот же turn(), что и HTTP-эндпоинт; инструменты — живой travel-mcp.
+Агент вызывается в процессе через turn(); инструменты и LLM — gRPC-сервисы поднятого compose.
+Это метрики агента, без Gateway/guards и браузера; они не заменяют сквозной smoke.
 
 Метрики из условий кейса: доля доведённых до корзины, число уточнений, время до первой рекомендации,
 ошибки в состыковках. Плюс точность разбора, соблюдение жёстких фильтров и пересборка.
 
-Запуск (нужен make dev — travel-mcp на localhost:18002, для режима llm — ключ GigaChat в окружении):
-    python services/agent/eval/run_eval.py --mode both
+Запуск: make eval (без ключей), make eval EVAL_MODE=llm (нужен подключённый LLM).
 """
 
 import argparse
@@ -393,13 +393,13 @@ ROWS = [("Доведено до корзины", lambda s: f"{s['completed']}/{s
         ("Время агента на сценарий (среднее)", lambda s: f"{s['agent_time_avg_s']} с")]
 
 
-def write_report(runs: dict[str, tuple[list[dict], dict]]) -> Path:
+def write_report(runs: dict[str, tuple[list[dict], dict]],report_date=None) -> Path:
     modes = list(runs)
     names = {"llm": f"LLM ({runs['llm'][1].get('model') or '?'})" if "llm" in runs else "LLM",
              "rules": "Правила, без LLM"}
-    lines = [f"# Метрики агента — {date.today():%d.%m.%Y}", "",
-             f"Набор: {len(next(iter(runs.values()))[0])} запросов из `services/agent/eval/cases.json`. Запуск: `python services/agent/eval/run_eval.py --mode both`.",
-             "Время — только работа агента (LLM + инструменты MCP), без «раздумий» пользователя.", "",
+    lines = [f"# Метрики агента — {report_date or date.today():%d.%m.%Y}", "",
+             f"Набор: {len(next(iter(runs.values()))[0])} запросов из `services/agent/eval/cases.json`. Запуск: `make eval EVAL_MODE={'both' if len(modes)>1 else modes[0]}`.",
+             "Время — работа агента и инструментов gRPC, без Gateway/guards и браузера. Это не сквозная метрика.", "",
              "| Метрика | " + " | ".join(names[m] for m in modes) + " |", "|---|" + "---|" * len(modes)]
     lines += [f"| {title} | " + " | ".join(fn(runs[m][1]) for m in modes) + " |" for title, fn in ROWS]
     for mode in modes:
@@ -432,6 +432,7 @@ async def main() -> None:
     parser.add_argument("--mode", choices=["llm", "rules", "both"], default="both")
     parser.add_argument("--only", help="id кейсов через запятую")
     parser.add_argument("--report-only", action="store_true", help="пересобрать REPORT.md из results/*.json")
+    parser.add_argument("--report-date",type=date.fromisoformat,help="дата протокола в часовом поясе участника, YYYY-MM-DD")
     args = parser.parse_args()
     if args.report_only:
         runs = {}
@@ -440,7 +441,7 @@ async def main() -> None:
             if path.exists():
                 data = json.loads(path.read_text(encoding="utf-8"))
                 runs[mode] = (data["cases"], data["summary"])
-        print(f"отчёт: {write_report(runs)}")
+        print(f"отчёт: {write_report(runs,args.report_date)}")
         return
     cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
     if args.only:
@@ -452,7 +453,7 @@ async def main() -> None:
         (HERE / "results" / f"{mode}.json").write_text(json.dumps({"summary": runs[mode][1], "cases": runs[mode][0]},
                                                                   ensure_ascii=False, indent=1), encoding="utf-8")
         print(json.dumps(runs[mode][1], ensure_ascii=False, indent=1))
-    print(f"отчёт: {write_report(runs)}")
+    print(f"отчёт: {write_report(runs,args.report_date)}")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ from urllib.parse import quote
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from common.db import engine
+from common.sanitize import clean_tree,input_verdict
 
 
 def rows(database, table):
@@ -35,21 +36,28 @@ def migrate_app(path, connection):
         old_sessions, old_messages, old_orders = rows(old,'sessions'), rows(old,'messages'), rows(old,'orders')
         # Все JSON проверяются до первой записи.
         for row in old_sessions:
-            row['state'] = json.loads(row['state'])
-            row['cart'] = json.loads(row['cart']) if row.get('cart') else None
+            row['state'] = clean_tree(json.loads(row['state']))
+            row['cart'] = clean_tree(json.loads(row['cart'])) if row.get('cart') else None
         for row in old_messages:
-            row['blocks'] = json.loads(row['blocks'])
-            row['trace'] = json.loads(row['trace']) if row.get('trace') else None
+            row['blocks'] = clean_tree(json.loads(row['blocks']))
+            row['trace'] = clean_tree(json.loads(row['trace'])) if row.get('trace') else None
         for row in old_orders:
-            row['data'] = json.loads(row['data'])
+            row['data'] = clean_tree(json.loads(row['data']))
         for row in old_sessions:
-            statement = insert(m.sessions).values(id=row['id'], state=row['state'], user_id=row.get('user_id'),
+            statement = insert(m.sessions).values(id=row['id'], user_id=row.get('user_id'),
                 created_at=datetime.fromisoformat(row['created_at']), updated_at=datetime.fromisoformat(row['updated_at']))
             created = connection.execute(statement.on_conflict_do_nothing(index_elements=['id']).returning(m.sessions.c.id)).scalar_one_or_none()
-            if created is not None and row['cart']:
-                Store.save_cart(connection,{'id':row['id'],'cart':row['cart']})
+            if created is not None:
+                state = {**row['state'],'version':row['state'].get('version',0)}
+                connection.execute(insert(m.trip_states).values(session_id=row['id'],version=state['version'],state=state))
+                connection.execute(insert(m.trip_state_history).values(session_id=row['id'],version=state['version'],state=state,event={'kind':'legacy_import'}))
+                if row['cart']:
+                    Store.save_cart(connection,{'id':row['id'],'cart':row['cart']})
         for row in sorted(old_messages,key=lambda item:item['seq']):
+            verdict = input_verdict(row['text'])
+            row['text'] = '[запрос отклонён]' if row['role']=='user' and verdict['verdict']=='block' else verdict['sanitized_text']
             values = {key:row[key] for key in ['id','session_id','role','text','blocks','trace']}
+
             values['created_at'] = datetime.fromisoformat(row['created_at'])
             connection.execute(insert(m.messages).values(**values).on_conflict_do_nothing(index_elements=['id']))
         for row in old_orders:

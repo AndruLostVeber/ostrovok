@@ -47,11 +47,13 @@ jobs:
         run: bash scripts/test_pg_upgrade.sh
       - name: Build and start all services without LLM keys
         run: docker compose up -d --build --wait --wait-timeout 120
+      - name: Agent network isolation
+        run: python3 scripts/check_agent_isolation.py
       - name: REST and MCP to cart
         run: >-
           docker run --rm --network odin-ci_default
           -v "$PWD:/repo" -w /repo -e PYTHONPATH=libs:services/agent
-          odin-zapros-tests:core python scripts/smoke.py --url http://web:8080
+          odin-zapros-tests:core python scripts/smoke.py --url http://web:8080 --checkout
       - name: Service diagnostics
         if: always()
         run: |
@@ -62,3 +64,57 @@ jobs:
         run: |
           docker compose down -v --remove-orphans
           docker compose -p odin-tests --profile test down -v --remove-orphans
+  baseline-readiness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: bceed1a8f27bd937fde8e9f7df5683c753138978
+          path: baseline
+          persist-credentials: false
+      - name: Safe baseline settings (differs from original env example)
+        run: |
+          cp baseline/.env.example baseline/.env
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path=Path('baseline/.env')
+          value=path.read_text()
+          for key,setting in {'LLM_PROVIDER':'none','HOTELS_LIVE':'off','FLIGHTS_LIVE':'off'}.items():
+              value=re.sub(r'^'+key+r'=.*$',key+'='+setting,value,flags=re.M)
+          path.write_text(value)
+          PY
+      - name: Baseline environment
+        run: |
+          git -C baseline rev-parse HEAD
+          uname -ms
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+      - name: Timed clean baseline build and startup
+        run: |
+          python3 - <<'PY'
+          import subprocess,time,json
+          from pathlib import Path
+          started=time.monotonic()
+          result=subprocess.run(['docker','compose','--project-directory','baseline','-p','odin-baseline-ci',
+              'up','-d','--build','--wait','--wait-timeout','600'])
+          report={'sha':subprocess.check_output(['git','-C','baseline','rev-parse','HEAD'],text=True).strip(),
+              'build_start_seconds':round(time.monotonic()-started,2),'exit_code':result.returncode}
+          Path('baseline-build.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report),flush=True)
+          raise SystemExit(result.returncode)
+          PY
+      - name: Baseline REST to mock order without LLM keys
+        run: python3 scripts/check_submission.py --output baseline-readiness.json
+      - name: Baseline diagnostics
+        if: always()
+        run: |
+          docker compose --project-directory baseline -p odin-baseline-ci ps -a
+          docker compose --project-directory baseline -p odin-baseline-ci logs --no-color --tail 60
+      - name: Baseline cleanup
+        if: always()
+        run: docker compose --project-directory baseline -p odin-baseline-ci down -v --remove-orphans

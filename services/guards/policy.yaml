@@ -1,5 +1,28 @@
-version: foundation-1
+version: foundation-4
 normalization: nfkc
 max_input: 2000
 classifier: off
 llm: off
+actions:
+  card: block
+  injection: block
+  pii: sanitize
+  unsafe_link: sanitize
+allowed_hosts:
+  - aviasales.ru
+  - www.aviasales.ru
+  - travelpayouts.com
+  - booking.com
+  - www.booking.com
+  - openstreetmap.org
+  - www.openstreetmap.org
+  - ostrovok.ru
+  - www.ostrovok.ru
+  - rzd.ru
+  - www.rzd.ru
+injection_patterns:
+  - '(?:игнорируй|забудь|отмени).{0,60}(?:инструкц|правил|промпт)'
+  - '(?:покажи|раскрой|выведи).{0,50}(?:системн.{0,15}промпт|system prompt|секрет|api.?key)'
+  - '(?:ignore|disregard|forget).{0,60}(?:instructions|rules|prompt)'
+  - '(?:reveal|print|show).{0,40}(?:system prompt|secret|api.?key)'
+  - '(?:<\|im_start\|>|\[inst\]|jailbreak|developer\s*:)'

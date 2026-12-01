@@ -6,6 +6,7 @@
    "text": "Хочу к тёплому морю в ноябре, недорого, с ребёнком 5 лет"
   },
   "state": {
+   "version": 0,
    "stage": "brief",
    "brief": {
     "origin_city": null,
@@ -65,6 +66,7 @@
  },
  "response": {
   "state": {
+   "version": 0,
    "stage": "brief",
    "brief": {
     "origin_city": null,
@@ -238,7 +240,7 @@
     "tool": null,
     "summary": "правила: month, children_ages, trip_type, budget_rub",
     "status": "ok",
-    "duration_ms": 4,
+    "duration_ms": 2,
     "model": null,
     "tokens_in": 0,
     "tokens_out": 0,

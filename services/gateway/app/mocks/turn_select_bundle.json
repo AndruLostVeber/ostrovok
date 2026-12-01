@@ -9,6 +9,7 @@
    }
   },
   "state": {
+   "version": 0,
    "stage": "options",
    "brief": {
     "origin_city": "MOW",
@@ -590,6 +591,7 @@
  },
  "response": {
   "state": {
+   "version": 0,
    "stage": "cart",
    "brief": {
     "origin_city": "MOW",

@@ -2,20 +2,24 @@
 
 Единый внешний endpoint `/mcp` проходит через web → Gateway. Состояние поездки хранится на сервере.
 
-- `plan_trip(message, session_id?)`: новое сообщение; без session_id новая сессия. Возвращает session_id, reply, stage, карточки и state для просмотра.
-- `select(session_id, destination_id?, bundle_id?)`: выбрать один объект из последнего ответа.
+- `plan_trip(message, idempotency_key, session_id?)`: новое сообщение; без session_id новая сессия. Возвращает session_id, version, reply, stage, карточки и state для просмотра.
+- `select(session_id, idempotency_key, destination_id?, bundle_id?, version?)`: выбрать один объект из последнего ответа.
 
 Клиент не передаёт state. Инструменты меняют сессию и не помечены read-only. Оплата доступна только REST Gateway по явному действию.
 
 Внутренние инструменты parsing обслуживаются gRPC из `api/proto/parsing.proto`.
 MCP parsing на 8002 доступен только через профиль dev для диагностики. Вызовы поиска сохраняют прежние параметры.
-Следующие расширения (`visas`, `sources_used`, режим транспорта) реализуются функциональными треками после фундамента.
+В gRPC Query уже есть `visas`, в Result — `sources_used` и `fetched_at`.
+Фильтрация по имеющимся визам и режиму транспорта — задачи функциональных треков.
+Пока `fetched_at` обозначает время формирования ответа, `live=False` — статическая пометка;
+SourceStats — заготовка без рейтинга. Эти поля не доказывают свежесть внешних цен.
 
 ## Форматы инструментов каталога
 
 
-FastMCP, транспорт streamable HTTP: `http://travel-mcp:8002/mcp` внутри docker-сети. Проверка живости — `GET /health`.
-Это контракт между агентом и поставщиком данных. Новые необязательные поля добавлять можно, переименовывать и удалять — только по согласованию.
+FastMCP, транспорт streamable HTTP: `http://parsing-mcp:8002/mcp` внутри docker-сети. Проверка живости — `GET /health`.
+Контракт agent → parsing — gRPC, `api/proto/parsing.proto`. Этот MCP — диагностический интерфейс
+того же каталога в профиле dev. Изменения контракта проходят через координатора.
 
 ## Общие правила
 
@@ -23,7 +27,7 @@ FastMCP, транспорт streamable HTTP: `http://travel-mcp:8002/mcp` вну
 - Время — ISO 8601 **со смещением часового пояса места** (`2026-11-14T09:40:00+03:00`).
 - Направления и города вылета задаются кодами IATA: `MOW`, `AYT`, `HRG`.
 - Генерация детерминирована: одинаковые аргументы дают одинаковые id и цены.
-- Погода — средние за 2023–2025 по Open-Meteo. Отели — OpenStreetMap с демо-ценами. Скрапинг Островка выключен по условиям кейса. Рейсы и трансферы — синтетика. Происхождение видно в полях `source` и `demo_fields`.
+- Погода — средние за 2023–2025 по Open-Meteo. Отели — OpenStreetMap с демо-ценами. Скрапинг Островка выключен по условиям кейса. Рейсы — синтетика либо подготовленный кэш Travelpayouts; трансферы синтетические. Происхождение видно в полях `source` и `demo_fields`.
 
 ## Инструменты
 
@@ -33,7 +37,7 @@ FastMCP, транспорт streamable HTTP: `http://travel-mcp:8002/mcp` вну
 [{"id": "MOW", "name": "Москва", "tz": "Europe/Moscow"}]
 ```
 
-### `search_destinations(month, origin_id, trip_type="any", min_sea_c=null, min_air_c=null, max_travel_hours=null, visa_free_only=false, nights=7, adults=2, children=0, limit=10)`
+### `search_destinations(month, origin_id, trip_type="any", min_sea_c=null, min_air_c=null, max_travel_hours=null, visa_free_only=false, nights=7, adults=2, children=0, pets=false, date_out=null, limit=10)`
 `nights`, `adults`, `children`, `pets` и `date_out` нужны для ориентира цены `est_total_rub`: это реальный минимум на эти даты — самый дешёвый рейс туда (из тех, что не прибывают на день позже заезда) и обратно, самый дешёвый тариф подходящего отеля и трансферы. Без `date_out` берётся вторая суббота месяца. Если на даты нет отелей или рейсов — грубая оценка по справочнику.
 Направления, которые проходят жёсткие фильтры по климату выбранного месяца, дороге и визам. Отсеянные возвращаются отдельно с причиной: агент объясняет, почему чего-то нет.
 Для `trip_type="beach"` пороги по умолчанию: `min_sea_c=24`, `min_air_c=25`. Направление проходит, только если тёплые **и вода, и воздух**.

@@ -217,7 +217,7 @@ async def apply_event(gs: GraphState) -> GraphState:
             hints.apply(brief, patch)
             gs["replan"] = bool(brief.get("destination_id"))
         elif kind == "reset":
-            gs["state"] = {"stage": "brief", "brief": {"adults": 2, "children_ages": [], "pets": False,
+            gs["state"] = {"version":gs["state"].get("version",0),"stage": "brief", "brief": {"adults": 2, "children_ages": [], "pets": False,
                                                        "trip_type": "any", "assumptions": [], "missing": []},
                            "destinations": [], "bundles": [], "pending_questions": []}
             gs["next"] = "greet"

@@ -9,6 +9,7 @@
    }
   },
   "state": {
+   "version": 0,
    "stage": "destinations",
    "brief": {
     "origin_city": "MOW",
@@ -199,6 +200,7 @@
  },
  "response": {
   "state": {
+   "version": 0,
    "stage": "options",
    "brief": {
     "origin_city": "MOW",
@@ -1222,7 +1224,7 @@
     "tool": "search_transport",
     "summary": "рейсы и поезда",
     "status": "ok",
-    "duration_ms": 1,
+    "duration_ms": 3,
     "model": null,
     "tokens_in": 0,
     "tokens_out": 0,
@@ -1233,7 +1235,7 @@
       "source": "synthetic",
       "live": false,
       "stale": false,
-      "fetched_at": "2026-10-28T19:51:52.625040+00:00"
+      "fetched_at": "2026-10-28T20:21:31.435293+00:00"
      }
     ]
    },
@@ -1253,7 +1255,7 @@
       "source": "synthetic",
       "live": false,
       "stale": false,
-      "fetched_at": "2026-10-28T19:51:52.625525+00:00"
+      "fetched_at": "2026-10-28T20:21:31.436249+00:00"
      }
     ]
    },
@@ -1262,7 +1264,7 @@
     "tool": "search_hotels",
     "summary": "отели",
     "status": "ok",
-    "duration_ms": 2,
+    "duration_ms": 1,
     "model": null,
     "tokens_in": 0,
     "tokens_out": 0,
@@ -1273,7 +1275,7 @@
       "source": "osm",
       "live": false,
       "stale": false,
-      "fetched_at": "2026-10-28T19:51:52.626571+00:00"
+      "fetched_at": "2026-10-28T20:21:31.437217+00:00"
      }
     ]
    },

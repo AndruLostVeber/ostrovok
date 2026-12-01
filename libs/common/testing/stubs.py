@@ -69,8 +69,8 @@ class MemoryStub(Scripted):
 
 class GuardsStub(Scripted):
     def __init__(self, **responses):
-        super().__init__(CheckInput=lambda req, ctx: guards_pb2.InputVerdict(sanitized_text=req.text),
-            CheckOutput=lambda req, ctx: guards_pb2.OutputVerdict(messages_json=req.messages_json),
+        super().__init__(CheckInput=lambda req, ctx: guards_pb2.InputVerdict(sanitized_text=req.text,policy_version="stub"),
+            CheckOutput=lambda req, ctx: guards_pb2.OutputVerdict(messages_json=req.messages_json,policy_version="stub"),
             Status=guards_pb2.StatusResponse(ok=True))
         self.responses.update(responses)
 

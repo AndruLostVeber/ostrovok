@@ -19,6 +19,8 @@ class Service(rpc.AgentServicer):
         try:
             state = json.loads(request.state_json)
             validate_state(state)
+            if state.get("version",0)!=request.state_version:
+                raise ValueError("версия не совпадает")
             ctx = json.loads(request.context_json or "{}")
             if not isinstance(ctx, dict):
                 raise ValueError("контекст должен быть объектом")

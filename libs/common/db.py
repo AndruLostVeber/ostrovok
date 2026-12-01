@@ -17,7 +17,7 @@ def sessions(db):
     return sessionmaker(db, expire_on_commit=False)
 
 
-def migrate(directory, schema, url=None):
+def migrate(directory, schema, url=None, revision="head"):
     from alembic import command
     from alembic.config import Config
     cfg = Config(str(Path(directory) / "alembic.ini"))
@@ -29,6 +29,6 @@ def migrate(directory, schema, url=None):
         with db.begin() as connection:
             connection.execute(text('select pg_advisory_xact_lock(hashtext(:key))'), {'key':'alembic:'+schema})
             cfg.attributes['connection'] = connection
-            command.upgrade(cfg, "head")
+            command.upgrade(cfg, revision)
     finally:
         db.dispose()

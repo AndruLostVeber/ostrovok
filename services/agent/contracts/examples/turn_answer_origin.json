@@ -12,6 +12,7 @@
    }
   },
   "state": {
+   "version": 0,
    "stage": "brief",
    "brief": {
     "origin_city": null,
@@ -89,6 +90,7 @@
  },
  "response": {
   "state": {
+   "version": 0,
    "stage": "brief",
    "brief": {
     "origin_city": "MOW",
