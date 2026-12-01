@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm run typecheck && npm run build
+RUN npm run typecheck && npm run test:pinned && npm run build
 
 # nginx-unprivileged работает от пользователя nginx (uid 101) и слушает 8080
 FROM nginxinc/nginx-unprivileged:1.28.2-alpine

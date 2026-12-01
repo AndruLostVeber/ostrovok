@@ -12,9 +12,22 @@ async def drain_one(store):
     if row is None:
         return False
     try:
-        with call_context(row['payload'].get('session_id',''),row['id'],row['payload'].get('user_id',''),remaining=1):
-            await neighbors.deliver(row)
-            store.ack_outbox(row['id'])
+        uid = row['payload'].get('user_id','')
+        async with store.user_lock(uid):
+            if not store.delivery_live(row):
+                store.ack_outbox(row['id'])
+                return True
+            # Старые Remember-события не содержали полный снимок брифа.
+            if row['topic']=='memory.Remember':
+                import json
+                payload = json.loads(row['payload'].get('payload_json') or '{}')
+                if 'brief' not in payload:
+                    s = store.get_session(row['payload']['session_id'])
+                    row['payload']['payload_json'] = json.dumps({'action':('checkout' if payload.get('kind')=='checkout' else 'select_bundle' if (payload.get('action') or {}).get('type')=='select_bundle' else 'update_brief'),
+                        'brief':s['state']['brief'],'chosen_bundle':(s.get('cart') or {}).get('bundle'),'stage':s['state']['stage']})
+            with call_context(row['payload'].get('session_id',''),row['id'],uid,remaining=1):
+                await neighbors.deliver(row)
+                store.ack_outbox(row['id'])
     except Exception:
         log.info('outbox ожидает повторной доставки',extra={'event_id':row['id']})
     return True

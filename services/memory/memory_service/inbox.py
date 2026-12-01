@@ -1,4 +1,4 @@
-"""Durable ACK с дедупликацией. Контекст остаётся stale до функционального трека."""
+"""Совместимый низкоуровневый durable inbox и общий hook rollback-тестов."""
 import os
 import threading
 from sqlalchemy import text
@@ -10,8 +10,8 @@ _lock = threading.RLock()
 
 
 def accept(event_id,topic,payload):
-    statement = text('INSERT INTO memory.inbox(event_id,topic,payload) VALUES(:id,:topic,CAST(:payload AS jsonb)) ON CONFLICT DO NOTHING')
-    values = {'id':event_id,'topic':topic,'payload':json.dumps(payload,ensure_ascii=False)}
+    statement = text('INSERT INTO memory.inbox(event_id,topic,payload,session_id,user_id) VALUES(:id,:topic,CAST(:payload AS jsonb),:sid,:uid) ON CONFLICT DO NOTHING')
+    values = {'id':event_id,'topic':topic,'payload':json.dumps(payload,ensure_ascii=False),'sid':payload.get('session_id') or None,'uid':payload.get('user_id') or None}
     if TEST_CONNECTION is not None:
         with _lock,TEST_CONNECTION.begin_nested():
             TEST_CONNECTION.execute(statement,values)

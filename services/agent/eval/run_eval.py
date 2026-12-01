@@ -1,7 +1,7 @@
 """Метрики агента на наборе тестовых запросов (services/agent/eval/cases.json).
 
 Имитирует путешественника: отправляет запрос, отвечает на карточки по «персоне» кейса (или первым
-вариантом), выбирает первое направление, при необходимости просит пересборку, берёт «Оптимальный».
+вариантом обязательного вопроса; необязательное неизвестное поле пропускает), выбирает первое направление, при необходимости просит пересборку, берёт «Оптимальный».
 Агент вызывается в процессе через turn(); инструменты и LLM — gRPC-сервисы поднятого compose.
 Это метрики агента, без Gateway/guards и браузера; они не заменяют сквозной smoke.
 
@@ -30,7 +30,7 @@ from agent import llm  # noqa: E402
 from agent.main import turn as agent_turn  # noqa: E402
 from agent.schemas import AgentTurnRequest  # noqa: E402
 
-MAX_TURNS = 10
+MAX_TURNS = 16  # шесть обязательных полей, два необязательных вопроса и выбор до корзины
 VISA_FREE = {"none", "free", "on_arrival"}
 EMPTY_STATE = {"stage": "brief",
                "brief": {"adults": 2, "children_ages": [], "pets": False, "trip_type": "any",
@@ -105,6 +105,8 @@ def parse_score(brief: dict, expect: dict) -> tuple[int, int, list[str]]:
 
 def answer_for(card: dict, persona: dict) -> dict:
     wanted = persona.get(card["slot"])
+    if wanted is None and not card.get("required", True):
+        return {"type": "skip_question", "question_id": card["question_id"]}
     ids = [o["id"] for o in card["options"]]
     if wanted is not None and str(wanted) in ids:
         return {"type": "answer_question", "question_id": card["question_id"], "option_ids": [str(wanted)]}

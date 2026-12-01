@@ -4,7 +4,7 @@ import json
 import os
 import grpc
 from jsonschema.exceptions import ValidationError as SchemaError
-from common.grpc import SCHEMA_VERSION, serve
+from common.grpc import SCHEMA_VERSION, serve, session_id, user_id
 from common.generated import agent_pb2 as pb, agent_pb2_grpc as rpc
 from common.schemas import validate_state
 from agent import checks, llm
@@ -29,6 +29,8 @@ class Service(rpc.AgentServicer):
                 profile=ctx.get("profile", {}), context=ctx)
         except (ValueError, TypeError, SchemaError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "неверный запрос хода")
+        session_id.set(request.session_id)
+        user_id.set(request.user_id)
         await llm.status()
         queue = asyncio.Queue()
         task = asyncio.create_task(turn(req, on_step=queue.put_nowait))

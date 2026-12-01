@@ -2,6 +2,7 @@
 import argparse
 import json
 import sqlite3
+import uuid
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,7 +45,13 @@ def migrate_app(path, connection):
         for row in old_orders:
             row['data'] = clean_tree(json.loads(row['data']))
         for row in old_sessions:
-            statement = insert(m.sessions).values(id=row['id'], user_id=row.get('user_id'),
+            # В прежнем приложении не было пользователей; каждой импортированной поездке
+            # выдаётся случайный владелец. Повтор импорта сохраняет существующую привязку.
+            uid=connection.execute(text('select user_id from gateway.sessions where id=:sid'),{'sid':row['id']}).scalar_one_or_none()
+            if not uid:
+                uid='u_'+uuid.uuid4().hex
+                connection.execute(insert(m.users).values(id=uid))
+            statement = insert(m.sessions).values(id=row['id'], user_id=uid,
                 created_at=datetime.fromisoformat(row['created_at']), updated_at=datetime.fromisoformat(row['updated_at']))
             created = connection.execute(statement.on_conflict_do_nothing(index_elements=['id']).returning(m.sessions.c.id)).scalar_one_or_none()
             if created is not None:

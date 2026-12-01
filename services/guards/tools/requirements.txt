@@ -1,0 +1,3 @@
+# Полный набор для отдельного Python 3.12 окружения подготовки моделей.
+-r ../requirements.txt
+-r ../requirements-model-tools.txt
