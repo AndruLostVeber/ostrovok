@@ -1,6 +1,8 @@
 MONTHS ?= $(shell date +%Y-%m)
 TEST_IMAGE := odin-zapros-tests:core
 COMPOSE_PROJECT_NAME ?= odin-zapros
+TEST_PROJECT ?= odin-tests
+PYTEST_ARGS ?=
 
 .PHONY: up down logs dev mock test test-image proto schemas climate flights examples contracts eval
 up:
@@ -32,7 +34,8 @@ schemas: proto
 	docker run --rm -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs:services/agent $(TEST_IMAGE) python scripts/generate_schemas.py
 
 test: proto
-	docker run --rm -v "$(CURDIR)":/repo -w /repo $(TEST_IMAGE) python -m pytest -q -p no:cacheprovider
+	docker compose --progress quiet -p $(TEST_PROJECT) --profile test up -d --wait postgres-test
+	docker run --rm --network "$(TEST_PROJECT)_default" -v "$(CURDIR)":/repo -w /repo -e PYTHONPATH=libs -e DATABASE_URL=postgresql+psycopg://gateway:gateway-local@postgres-test/odin_test -e GATEWAY_DATABASE_URL=postgresql+psycopg://gateway:gateway-local@postgres-test/odin_test -e PARSING_DATABASE_URL=postgresql+psycopg://parsing:parsing-local@postgres-test/odin_test -e MEMORY_DATABASE_URL=postgresql+psycopg://memory:memory-local@postgres-test/odin_test $(TEST_IMAGE) python scripts/run_tests.py $(PYTEST_ARGS)
 
 climate:
 	python data/build_climate.py

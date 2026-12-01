@@ -1,111 +1,99 @@
-"""Хранилище сессий, сообщений и заказов в SQLite. Сложные поля — JSON-строки: по ним не ищем."""
-
-import json
+"""Хранилище Gateway в PostgreSQL. JSON хранится в JSONB, соединения короткие."""
 import os
-import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from sqlalchemy import select, insert, update, delete, text
+from sqlalchemy.dialects.postgresql import insert as upsert
+from common.db import engine
+from app import models as m
 
-DB_PATH = os.getenv("DB_PATH", "app.db")
-SCHEMA = """
-create table if not exists sessions (
-    id text primary key,
-    state text not null,
-    cart text,
-    created_at text not null,
-    updated_at text not null
-);
-create table if not exists messages (
-    seq integer primary key autoincrement,
-    id text unique not null,
-    session_id text not null references sessions(id),
-    role text not null,
-    text text not null,
-    blocks text not null,
-    trace text,
-    created_at text not null
-);
-create index if not exists messages_by_session on messages(session_id, seq);
-create table if not exists orders (
-    id text primary key,
-    session_id text not null references sessions(id),
-    data text not null,
-    created_at text not null
-);
-"""
+TEST_CONNECTION = None
+_test_lock = threading.RLock()
 
 
-def now() -> str:
+def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def empty_state() -> dict:
-    return {"stage": "brief",
-            "brief": {"adults": 2, "children_ages": [], "pets": False, "trip_type": "any",
-                      "assumptions": [], "missing": ["origin_city", "month", "nights"]},
-            "destinations": [], "bundles": [], "selected_bundle_id": None, "pending_questions": [],
-            "order_id": None}
+def empty_state():
+    return {'stage':'brief', 'brief':{'adults':2, 'children_ages':[], 'pets':False, 'trip_type':'any',
+            'assumptions':[], 'missing':['origin_city','month','nights']}, 'destinations':[], 'bundles':[],
+            'selected_bundle_id':None, 'pending_questions':[], 'order_id':None}
 
 
 class Store:
-    def __init__(self, path: str = DB_PATH) -> None:
-        self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
-        self._lock = threading.Lock()
-        with self._lock:
-            self._db.execute("pragma journal_mode=wal")
-            self._db.executescript(SCHEMA)
+    def __init__(self, url=None):
+        self.engine = engine(url or os.getenv('GATEWAY_DATABASE_URL') or os.environ['DATABASE_URL'])
 
-    def _exec(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
-        with self._lock:
-            return self._db.execute(sql, params).fetchall()
+    @contextmanager
+    def transaction(self):
+        if TEST_CONNECTION is not None:
+            with _test_lock, TEST_CONNECTION.begin_nested():
+                yield TEST_CONNECTION
+        else:
+            with self.engine.begin() as connection:
+                yield connection
 
-    def new_session(self) -> dict:
-        session = {"id": f"s_{uuid.uuid4().hex[:8]}", "state": empty_state(), "cart": None, "messages": []}
-        stamp = now()
-        self._exec("insert into sessions (id, state, cart, created_at, updated_at) values (?, ?, null, ?, ?)",
-                   (session["id"], json.dumps(session["state"], ensure_ascii=False), stamp, stamp))
+    def ping(self):
+        with self.transaction() as connection:
+            connection.execute(text('select 1'))
+
+    def new_session(self):
+        session = {'id':'s_'+uuid.uuid4().hex, 'user_id':None, 'state':empty_state(), 'cart':None, 'messages':[]}
+        with self.transaction() as connection:
+            connection.execute(insert(m.sessions).values(id=session['id'], state=session['state']))
         return session
 
-    def get_session(self, session_id: str) -> dict | None:
-        rows = self._exec("select id, state, cart from sessions where id = ?", (session_id,))
-        if not rows:
-            return None
-        row = rows[0]
-        messages = [
-            {"id": m["id"], "role": m["role"], "text": m["text"], "blocks": json.loads(m["blocks"]),
-             "created_at": m["created_at"], **({"trace": json.loads(m["trace"])} if m["trace"] else {})}
-            for m in self._exec("select * from messages where session_id = ? order by seq", (session_id,))
-        ]
-        return {"id": row["id"], "state": json.loads(row["state"]),
-                "cart": json.loads(row["cart"]) if row["cart"] else None, "messages": messages}
+    def get_session(self, session_id):
+        with self.transaction() as connection:
+            row = connection.execute(select(m.sessions).where(m.sessions.c.id==session_id)).mappings().first()
+            if row is None:
+                return None
+            cart = connection.execute(select(m.carts.c.data).where(m.carts.c.session_id==session_id)).scalar_one_or_none()
+            messages = [self.message_view(msg) for msg in connection.execute(
+                select(m.messages).where(m.messages.c.session_id==session_id).order_by(m.messages.c.seq)).mappings()]
+        return {'id':row['id'], 'user_id':row['user_id'], 'state':row['state'], 'cart':cart, 'messages':messages}
 
-    def save_session(self, session: dict) -> None:
-        self._exec("update sessions set state = ?, cart = ?, updated_at = ? where id = ?",
-                   (json.dumps(session["state"], ensure_ascii=False),
-                    json.dumps(session["cart"], ensure_ascii=False) if session["cart"] else None,
-                    now(), session["id"]))
+    @staticmethod
+    def message_view(row):
+        return {'id':row['id'], 'role':row['role'], 'text':row['text'], 'blocks':row['blocks'],
+                'created_at':row['created_at'].isoformat(), **({'trace':row['trace']} if row['trace'] else {})}
 
-    def add_message(self, session: dict, role: str, text: str, blocks: list | None = None,
-                    trace: list | None = None) -> dict:
-        msg = {"id": f"m_{uuid.uuid4().hex[:8]}", "role": role, "text": text, "blocks": blocks or [],
-               "created_at": now(), **({"trace": trace} if trace else {})}
-        self._exec("insert into messages (id, session_id, role, text, blocks, trace, created_at) "
-                   "values (?, ?, ?, ?, ?, ?, ?)",
-                   (msg["id"], session["id"], role, text, json.dumps(msg["blocks"], ensure_ascii=False),
-                    json.dumps(trace, ensure_ascii=False) if trace else None, msg["created_at"]))
-        session["messages"].append(msg)
+    def save_session(self, session):
+        with self.transaction() as connection:
+            connection.execute(update(m.sessions).where(m.sessions.c.id==session['id']).values(
+                state=session['state'], updated_at=datetime.now(timezone.utc)))
+            self.save_cart(connection, session)
+
+    @staticmethod
+    def save_cart(connection, session):
+        if session['cart']:
+            statement = upsert(m.carts).values(session_id=session['id'], bundle=session['cart']['bundle'], data=session['cart'])
+            connection.execute(statement.on_conflict_do_update(index_elements=['session_id'], set_={
+                'bundle':statement.excluded.bundle, 'data':statement.excluded.data, 'updated_at':datetime.now(timezone.utc)}))
+        else:
+            connection.execute(delete(m.carts).where(m.carts.c.session_id==session['id']))
+
+    def add_message(self, session, role, text, blocks=None, trace=None):
+        msg = {'id':'m_'+uuid.uuid4().hex, 'role':role, 'text':text, 'blocks':blocks or [], 'created_at':now(),
+               **({'trace':trace} if trace else {})}
+        with self.transaction() as connection:
+            connection.execute(insert(m.messages).values(id=msg['id'], session_id=session['id'], role=role,
+                text=text, blocks=msg['blocks'], trace=trace, created_at=datetime.fromisoformat(msg['created_at'])))
+        session['messages'].append(msg)
         return msg
 
-    def save_order(self, order: dict) -> None:
-        self._exec("insert or replace into orders (id, session_id, data, created_at) values (?, ?, ?, ?)",
-                   (order["order_id"], order["session_id"], json.dumps(order, ensure_ascii=False),
-                    order["created_at"]))
+    def save_order(self, order):
+        with self.transaction() as connection:
+            statement = upsert(m.orders).values(id=order['order_id'], session_id=order['session_id'],
+                data=order, created_at=datetime.fromisoformat(order['created_at']))
+            connection.execute(statement.on_conflict_do_update(index_elements=['id'], set_={'data':statement.excluded.data}))
 
-    def get_order(self, order_id: str) -> dict | None:
-        rows = self._exec("select data from orders where id = ?", (order_id,))
-        return json.loads(rows[0]["data"]) if rows else None
+    def get_order(self, order_id):
+        with self.transaction() as connection:
+            return connection.execute(select(m.orders.c.data).where(m.orders.c.id==order_id)).scalar_one_or_none()
 
 
 STORE = Store()

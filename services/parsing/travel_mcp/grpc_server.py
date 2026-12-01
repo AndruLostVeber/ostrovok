@@ -6,6 +6,7 @@ import grpc
 from common.grpc import SCHEMA_VERSION, serve
 from common.generated import parsing_pb2 as pb, parsing_pb2_grpc as rpc
 from travel_mcp import catalog
+from travel_mcp import offer_store
 
 METHODS = {"ListOrigins": "list_origins", "SearchDestinations": "search_destinations",
            "SearchTransport": "search_transport", "SearchHotels": "search_hotels",
@@ -63,5 +64,17 @@ def handler(name):
 for method in METHODS:
     setattr(Service, method, handler(method))
 
+def readiness(store):
+    with store.transaction() as connection:
+        from sqlalchemy import text
+        connection.execute(text('select 1'))
+
+
 if __name__ == "__main__":
-    asyncio.run(serve(rpc.add_ParsingServicer_to_server, Service(), 50052))
+    from pathlib import Path
+    from common.db import migrate
+    migrate(Path(__file__).resolve().parents[1], 'parsing')
+    store = offer_store.connect()
+    if not offer_store.covered_routes(store):
+        offer_store.load_json(store, catalog.DATA_DIR)
+    asyncio.run(serve(rpc.add_ParsingServicer_to_server, Service(), 50052, readiness=lambda: readiness(store)))

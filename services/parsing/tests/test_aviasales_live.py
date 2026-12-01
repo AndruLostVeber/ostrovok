@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from travel_mcp import aviasales_live, catalog, flight_store, flights
+from travel_mcp import aviasales_live, catalog, offer_store, flights
 
 DAY = date(2027, 7, 10)
 RIBBON = {"with_filters": False, "prices": [{"depart_date": "2027-07-10", "value": 5085.01, "no_directs": False},
@@ -22,7 +22,6 @@ def live(tmp_path, monkeypatch):
         return aviasales_live.parse(RIBBON) if (origin, destination) in {("MOW", "AER"), ("AER", "MOW")} else {}
 
     monkeypatch.setenv("FLIGHTS_LIVE", "on")
-    monkeypatch.setenv("FLIGHTS_DB", str(tmp_path / "flights.db"))
     monkeypatch.setattr(catalog, "DATA_DIR", tmp_path)  # в БД нет рейсов Travelpayouts — работает календарь
     monkeypatch.setattr(aviasales_live, "fetch_month", fake_fetch)
     aviasales_live.reset_cache()
@@ -53,11 +52,10 @@ def test_empty_answer_is_cached_too(live, tmp_path):
 
 
 def test_network_failure_is_not_remembered_as_empty(tmp_path, monkeypatch):
-    monkeypatch.setenv("FLIGHTS_DB", str(tmp_path / "flights.db"))
-    conn = flight_store.connect(tmp_path)
-    assert flight_store.load_calendar(conn, "MOW", "AER", "2027-07", 24) is None  # не забирали — не «пусто»
-    flight_store.save_calendar(conn, "MOW", "AER", "2027-07", {})
-    assert flight_store.load_calendar(conn, "MOW", "AER", "2027-07", 24) == {}
+    conn = offer_store.connect(tmp_path)
+    assert offer_store.load_calendar(conn, "MOW", "AER", "2027-07", 24) is None  # не забирали — не «пусто»
+    offer_store.save_calendar(conn, "MOW", "AER", "2027-07", {})
+    assert offer_store.load_calendar(conn, "MOW", "AER", "2027-07", 24) == {}
 
 
 def test_off_switch_never_calls_network(live, tmp_path, monkeypatch):

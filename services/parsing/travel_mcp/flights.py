@@ -1,6 +1,6 @@
 """Поставщики перелётов. Агенту всё равно, откуда рейс: формат один (docs/MCP_TOOLS.md, search_transport).
 
-- AviasalesProvider — настоящие рейсы из кэша Travelpayouts в БД (flight_store.py): номер рейса,
+- AviasalesProvider — настоящие рейсы из кэша Travelpayouts в БД (offer_store.py): номер рейса,
   авиакомпания, время и ссылка на этот билет на Aviasales. БД наполняет data/build_flights.py заранее,
   а с AVIASALES_TOKEN в окружении — и сам travel-mcp: маршрут и дата — один запрос (refresh), кэш 6 часов.
 - календарь Aviasales (aviasales_live.py) — без токена, минимальная цена на дату; генератор даёт
@@ -24,7 +24,7 @@ import json
 import logging
 import os
 import re
-import sqlite3
+from sqlalchemy.exc import SQLAlchemyError
 import threading
 import urllib.error
 import urllib.parse
@@ -34,10 +34,10 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from travel_mcp import aviasales_live, flight_store
+from travel_mcp import aviasales_live, offer_store
 
 log = logging.getLogger("travel_mcp.flights")
-_conn: sqlite3.Connection | None = None
+_conn: offer_store.Store | None = None
 _ready = False
 _lock = threading.Lock()
 
@@ -52,22 +52,15 @@ def source() -> str:
     return os.getenv("FLIGHTS_SOURCE", "auto").lower()
 
 
-def _store(data_dir: Path) -> sqlite3.Connection | None:
+def _store(data_dir: Path) -> offer_store.Store | None:
     """Одно подключение на процесс. Пустую БД наполняем из коммитнутых JSON."""
     global _conn, _ready
     if _ready:
         return _conn
-    _ready = True
-    try:
-        conn = flight_store.connect(data_dir)
-        if not flight_store.covered_routes(conn):
-            loaded = flight_store.load_json(conn, data_dir)
-            if loaded:
-                log.info("рейсы: загружено %s строк из data/%s", loaded, flight_store.JSON_DIR)
-        _conn = conn
-    except sqlite3.Error as e:  # БД недоступна — работаем на генераторе, а не падаем
-        log.warning("рейсы: БД недоступна (%s), работаем на синтетике", e)
-        _conn = None
+    conn = offer_store.connect(data_dir)
+    if not offer_store.covered_routes(conn):
+        offer_store.load_json(conn,data_dir)
+    _conn, _ready = conn, True
     return _conn
 
 
@@ -108,7 +101,7 @@ def fetch_day(origin: str, destination: str, day: date) -> list[dict] | None:
         return None
     if not payload.get("success", True):
         return None
-    return flight_store.rows_from_api(payload, origin, destination)
+    return offer_store.rows_from_api(payload, origin, destination)
 
 
 def refresh(data_dir: Path, origin: str, destination: str, day: date) -> None:
@@ -120,14 +113,15 @@ def refresh(data_dir: Path, origin: str, destination: str, day: date) -> None:
         return
     period = f"day:{day.isoformat()}"
     with _lock:
-        if flight_store.fetched_recently(conn, origin, destination, period, MAX_AGE_HOURS):
+        if offer_store.fetched_recently(conn, origin, destination, period, MAX_AGE_HOURS):
             return
     rows = fetch_day(origin, destination, day)
     if rows is None:
+        offer_store.log_error(conn, "travelpayouts", "flight", offer_store.request_key(origin,destination,period))
         return
     with _lock:
-        flight_store.upsert(conn, [r for r in rows if r["depart_date"] == day.isoformat()])
-        flight_store.log_fetch(conn, origin, destination, period, len(rows))
+        offer_store.upsert(conn, [r for r in rows if r["depart_date"] == day.isoformat()])
+        offer_store.log_fetch(conn, origin, destination, period, len(rows))
 
 
 def prefetch(data_dir: Path, routes: list[tuple[str, str, date]]) -> None:
@@ -140,7 +134,7 @@ def prefetch(data_dir: Path, routes: list[tuple[str, str, date]]) -> None:
 
 def available(data_dir: Path) -> bool:
     conn = _store(data_dir)
-    return bool(conn and flight_store.covered_routes(conn))
+    return bool(conn and offer_store.covered_routes(conn))
 
 
 def _duration(row: dict, fallback_min: int) -> int:
@@ -182,12 +176,8 @@ def segments(data_dir: Path, src: dict, dst: dict, day: date, pax: float,
     conn = _store(data_dir)
     if conn is None:
         return []
-    try:
-        with _lock:
-            rows = flight_store.segments(conn, origin, destination, day, limit=limit)
-    except sqlite3.Error as e:
-        log.warning("рейсы: ошибка чтения БД (%s)", e)
-        return []
+    with _lock:
+        rows = offer_store.segments(conn, origin, destination, day, limit=limit)
 
     out = []
     for row in rows:

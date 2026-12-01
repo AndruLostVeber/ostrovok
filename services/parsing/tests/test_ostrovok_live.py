@@ -35,7 +35,6 @@ def live(tmp_path, monkeypatch):
 
     monkeypatch.setenv("HOTELS_LIVE", "on")
     monkeypatch.setenv("HOTELS_SOURCE", "osm")  # тесты агента ставят synthetic на весь прогон
-    monkeypatch.setenv("FLIGHTS_DB", str(tmp_path / "flights.db"))
     monkeypatch.setattr(ostrovok_live, "fetch", fake_fetch)
     monkeypatch.setattr(ostrovok_live, "find_region", lambda d: {"id": 5580, "slug": "russia/sochi"}
                         if d["id"] == "AER" else None)

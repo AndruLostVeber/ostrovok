@@ -28,4 +28,12 @@ class Service(rpc.MemoryServicer):
 
 
 if __name__ == "__main__":
-    asyncio.run(serve(rpc.add_MemoryServicer_to_server, Service(), 50054))
+    from pathlib import Path
+    from common.db import migrate, engine
+    from sqlalchemy import text
+    migrate(Path(__file__).resolve().parents[1], 'memory')
+    database = engine()
+    def readiness():
+        with database.connect() as connection:
+            connection.execute(text('select 1'))
+    asyncio.run(serve(rpc.add_MemoryServicer_to_server, Service(), 50054, readiness=readiness))
